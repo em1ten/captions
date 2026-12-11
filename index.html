@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Live captions</title>
-<meta name="claude:search" content="A large-print live captions app that turns speech into text on a phone or tablet. Each speaker's words appear in their own colour with a name label, and the text size, colours and font can be changed. It works like a free speech-to-text or subtitles app for conversations, and guesses who is talking from the sound of each voice.">
+<meta name="claude:search" content="A large-print live captions app that turns speech into text on a phone or tablet. Each speaker's words appear in their own colour with a name label, and the text size, colours and font can be changed. It works like a free speech-to-text or subtitles app for conversations, and works out who is talking from each voice, all on the device.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Captions">
@@ -78,6 +78,11 @@ a{color:var(--s0)}
 </style>
 </head>
 <body>
+<style>
+#prep{display:none;font-size:17px;color:var(--soft)}#prep.show{display:block}
+#bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}#bar i{display:block;height:100%;width:0;background:var(--go);transition:width .3s}
+#level{height:8px;border-radius:5px;background:var(--line);overflow:hidden;display:none}body.on.smart #level{display:block}#level i{display:block;height:100%;width:0;background:var(--go)}
+</style>
 <header>
   <div id="status" role="status" aria-live="polite"><span id="dot"></span><span id="stxt">Paused</span></div>
   <button id="smaller" aria-label="Make text smaller">A−</button>
@@ -86,11 +91,13 @@ a{color:var(--s0)}
   <button id="openSet" aria-label="Settings">Settings</button>
 </header>
 <main id="log" aria-live="polite" aria-label="Conversation">
-  <div id="empty"><b>Tap Start and put the screen where everyone can talk near it.</b><br>Words appear here, large, with a colour for each person. It guesses who is talking from their voice. If it gets someone wrong, tap the name above their words to fix it, and it learns.</div>
+  <div id="empty"><b>Tap Start and put the screen where everyone can talk near it.</b><br>Words appear here, large, with a colour for each person. It works out who is talking from their voice. If it gets someone wrong, tap the name above their words to fix it, and it learns.</div>
 </main>
 <button id="latest">↓ Newest words</button>
 <footer>
   <div id="msg" role="alert"></div>
+  <div id="prep"><span id="preptxt">Getting ready…</span><div id="bar"><i></i></div></div>
+  <div id="level" aria-hidden="true"><i></i></div>
   <div id="chips" aria-label="Who is talking"></div>
   <button id="go">Start listening</button>
 </footer>
@@ -98,16 +105,16 @@ a{color:var(--s0)}
 <div class="sheet" id="set" role="dialog" aria-modal="true" aria-labelledby="setH">
  <div class="card">
   <h2 id="setH">Settings <button data-close>Done</button></h2>
-  <div class="row"><p class="l">Guess who's talking from their voice</p>
-   <div class="seg" id="guess"><button data-v="1">On</button><button data-v="0">Off</button></div>
-   <small>Free, and the sound never leaves this device. It's best at telling apart voices that sound quite different, like a man and a woman. When it's off, tap a person's name at the bottom while they talk.</small>
+  <div class="row"><p class="l">How it listens</p>
+   <div class="seg" id="mode"><button data-v="smart">Tells people apart</button><button data-v="simple">Simple</button></div>
+   <small id="modeHelp"></small>
   </div>
   <div class="row" id="sensRow"><p class="l">How quickly to add a new person</p>
-   <div class="seg" id="sens"><button data-v="2.2">Slowly</button><button data-v="1.6">Normal</button><button data-v="1.1">Quickly</button></div>
+   <div class="seg" id="sens"><button data-v="0.62">Slowly</button><button data-v="0.72">Normal</button><button data-v="0.82">Quickly</button></div>
    <small>Choose Slowly if one person keeps being split in two. Choose Quickly if two people keep being joined together.</small>
    <div class="acts" style="margin-top:10px"><button id="forget">Forget learned voices</button></div>
   </div>
-  <div class="row"><label for="lang">Language</label>
+  <div class="row" id="langRow"><label for="lang">Language</label>
    <select id="lang"></select>
   </div>
   <div class="row"><label for="size">Text size</label>
@@ -142,25 +149,27 @@ a{color:var(--s0)}
 const $=s=>document.querySelector(s), root=document.documentElement;
 const LANGS=[["English (UK)","en-GB"],["English (US)","en-US"],["English (Australia)","en-AU"],["English (Ireland)","en-IE"],["French","fr-FR"],["Spanish","es-ES"],["German","de-DE"],["Italian","it-IT"],["Dutch","nl-NL"],["Portuguese","pt-PT"]];
 const LOOKS=["auto","dark","light","yellow"], LOOKNAME={auto:"Colours",dark:"Dark",light:"Light",yellow:"Yellow"};
-const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v))}catch(e){}}};
-try{localStorage.removeItem("cap.key");localStorage.removeItem("cap.eng")}catch(e){}
-const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang","en-GB"),times:store.get("times",0),guess:store.get("guess",1),sens:store.get("sens",1.6)};
-let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), prof=store.get("prof",{}), seq=store.get("seq",1);
-let running=false, rec=null, wake=null, interimEl=null;
+const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v,(key,val)=>key=="f"?undefined:val))}catch(e){}}};
+const canSmart=!!(window.Worker&&window.WebAssembly&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices&&location.protocol!="file:");
+const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang","en-GB"),times:store.get("times",0),mode:store.get("mode3",canSmart?"smart":"simple"),sens:store.get("sens3",0.72)};
+let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), voices=store.get("voices",{}), seq=store.get("seq",1);
+let running=false, engine=null, wake=null, interimEl=null, teach=null;
 const log=$("#log"), emptyEl=$("#empty");
 
 function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+(parseInt(id.slice(1))+1),c};store.set("speakers",speakers)}return speakers[id]}
 function apply(){root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
- for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#guess",String(S.guess)],["#sens",String(S.sens)]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);
- $("#sensRow").style.display=S.guess?"":"none";renderChips()}
-function save(k){store.set(k,S[k])}
+ for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#mode",S.mode],["#sens",String(S.sens)]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);
+ const smart=S.mode=="smart";document.body.classList.toggle("smart",smart);$("#sensRow").style.display=smart?"":"none";$("#langRow").style.display=smart?"none":"";
+ $("#modeHelp").textContent=smart?"Works out who is talking by itself, and everything stays on this device. English only. The first time, it downloads about 200 MB, so use Wi-Fi; after that it starts quickly, even offline.":"Uses Safari's own speech recognition: quick, and works in other languages, but it can't tell voices apart. Tap a person's name at the bottom while they talk.";
+ renderChips()}
+function save(k,key){store.set(key||k,S[k])}
 function fmt(t){return new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
 
 /* Transcript */
 function blk(e){const s=spk(e.spk),d=document.createElement("div");d.className="blk";d.style.setProperty("--c",`var(--s${s.c})`);
  const w=document.createElement("button");w.className="who";w.dataset.id=e.spk;if(e.id)w.dataset.e=e.id;w.setAttribute("aria-label",s.name+", tap to change who said this");
- const nm=document.createElement("span");nm.textContent=s.name;w.append(nm);
- if(S.times){const tm=document.createElement("time");tm.textContent=fmt(e.t0||e.t);w.append(tm)}
+ const nm=document.createElement("span");nm.textContent=e.pending?"…":s.name;w.append(nm);
+ if(S.times&&!e.pending){const tm=document.createElement("time");tm.textContent=fmt(e.t0||e.t);w.append(tm)}
  const t=document.createElement("div");t.className="txt";t.textContent=e.text;d.append(w,t);return d}
 function renderAll(){log.replaceChildren();interimEl=null;if(!entries.length){log.append(emptyEl);return}
  if(entries[0].sample){const n=document.createElement("p");n.style.cssText="font-size:18px;color:var(--soft);margin:0 0 16px";n.textContent="Sample conversation. It clears when you tap Start.";log.append(n)}
@@ -174,65 +183,91 @@ function add(id,text,f){text=text.trim();if(!text)return;const now=Date.now(),la
  if(last&&last.spk==id&&now-last.t<20000&&!last.sample){last.text+=" "+text;last.t=now;if(f)last.f=f;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
  else{const e={id:seq++,spk:id,text,t:now,t0:now,f};store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
  store.set("entries",entries);stick()}
-function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
- emptyEl.remove();const b=blk({spk:cur,text});b.classList.add("interim");b.querySelector("time")&&b.querySelector("time").remove();
+function interim(text,pending){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
+ emptyEl.remove();const b=blk({spk:cur,text,pending});b.classList.add("interim");
  if(interimEl&&interimEl.isConnected)interimEl.replaceWith(b);else log.append(b);interimEl=b;stick()}
 
-/* Who's talking chips */
-let teach=null;
+/* People chips */
 function newPerson(){let i=0;while(manual.includes("m"+i))i++;const id="m"+i;manual.push(id);store.set("manual",manual);spk(id);return id}
 function renderChips(){const c=$("#chips");c.replaceChildren();
- const l=document.createElement("span");l.textContent=S.guess?"Talking now:":"Who's talking:";c.append(l);
+ const l=document.createElement("span");l.textContent=S.mode=="smart"?"People:":"Who's talking:";c.append(l);
  for(const id of manual){const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
-  b.onclick=()=>{if(cur==id&&!running){person(id);return}cur=id;teach=running?id:null;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)};c.append(b)}
+  b.onclick=()=>{if(cur==id&&!running){person(id);return}cur=id;teach=running?id:null;store.set("cur",cur);renderChips()};c.append(b)}
  const a=document.createElement("button");a.textContent="+ Person";a.onclick=()=>{cur=newPerson();teach=running?cur:null;store.set("cur",cur);renderChips();if(!running)person(cur)};c.append(a)}
 
-/* Voice guessing: pitch and tone of each phrase, matched to voices it has learned. All on this device. */
-const V={on:false,frames:[],since:0};
-function voiceStart(){if(!S.guess||V.on)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC||!navigator.mediaDevices)return;
- V.on=true;V.ac=new AC();V.frames=[];V.since=Date.now();
- navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>{if(!V.on){st.getTracks().forEach(t=>t.stop());return}
-  V.stream=st;const src=V.ac.createMediaStreamSource(st);V.an=V.ac.createAnalyser();V.an.fftSize=2048;src.connect(V.an);
-  const N=2048,td=new Float32Array(N),fd=new Float32Array(N/2),ac=new Float32Array(N/2);
-  V.timer=setInterval(()=>{V.an.getFloatTimeDomainData(td);let r0=0;for(let i=0;i<N;i++)r0+=td[i]*td[i];if(Math.sqrt(r0/N)<.012)return;
-   const sr=V.ac.sampleRate,lo=Math.floor(sr/400),hi=Math.min(N/2-1,Math.floor(sr/70));let best=0;
-   for(let L=lo;L<=hi;L++){let s=0;for(let i=0;i<N-L;i++)s+=td[i]*td[i+L];ac[L]=s/r0*N/(N-L);if(ac[L]>best)best=ac[L]}
-   if(best<.5)return;let lag=0;for(let L=lo+1;L<hi;L++)if(ac[L]>=.88*best&&ac[L]>=ac[L-1]&&ac[L]>=ac[L+1]){lag=L;break}if(!lag)return;
-   V.an.getFloatFrequencyData(fd);const bw=sr/N;let num=0,den=0;for(let k=Math.ceil(100/bw);k<Math.min(fd.length,5000/bw);k++){const m=Math.pow(10,fd[k]/20);num+=k*bw*m;den+=m}
-   if(den>0)V.frames.push({f0:sr/lag,c:num/den,t:Date.now()});if(V.frames.length>400)V.frames.shift()},60);
- }).catch(()=>{V.on=false;S.guess=0;save("guess");apply();msg("Voice guessing couldn't use the microphone here, so it's turned off. Tap names at the bottom while people talk.")})}
-function voiceStop(){V.on=false;clearInterval(V.timer);try{V.stream&&V.stream.getTracks().forEach(t=>t.stop());V.ac&&V.ac.close()}catch(e){}V.stream=V.an=V.ac=null}
-function phrase(){const now=Date.now(),fr=V.frames.filter(x=>x.t>=V.since-500&&x.t>now-10000);V.since=now;V.frames=[];if(fr.length<6)return null;
- const f=fr.map(x=>x.f0).sort((a,b)=>a-b),med=f[f.length>>1],cm=fr.reduce((a,x)=>a+Math.log(x.c),0)/fr.length;return{s:12*Math.log2(med/100),l:cm,n:fr.length}}
-function learn(id,f){if(!f)return;const p=prof[id];if(!p)prof[id]={s:f.s,l:f.l,n:1};else{const k=Math.min(p.n,15);p.s=(p.s*k+f.s)/(k+1);p.l=(p.l*k+f.l)/(k+1);p.n++}store.set("prof",prof)}
-function guess(f){let best=null,bd=1e9;for(const id of manual){const p=prof[id];if(!p)continue;const d=Math.hypot((f.s-p.s)/2,(f.l-p.l)/.2);if(d<bd){bd=d;best=id}}
- if(best&&bd<S.sens)return best;
- const fresh=manual.find(id=>!prof[id]);if(fresh)return fresh;
- if(manual.length<6)return newPerson();return best||cur}
-function who(){if(!S.guess||!V.on)return{id:cur};const f=phrase();if(teach){const id=teach;teach=null;learn(id,f);return{id,f}}
- if(!f)return{id:cur};const id=guess(f);learn(id,f);return{id,f}}
+/* Voices: each phrase gets a voiceprint; match it to the people heard before */
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+function learn(id,e){if(!e)return;const v=voices[id];if(!v){voices[id]={c:Array.from(e),n:1}}else{const k=Math.min(v.n,20);for(let i=0;i<e.length;i++)v.c[i]=(v.c[i]*k+e[i])/(k+1);let n=0;for(const x of v.c)n+=x*x;n=Math.sqrt(n)||1;v.c=v.c.map(x=>x/n);v.n++}store.set("voices",voices)}
+function match(e,secs){let best=null,bs=-1;for(const id of manual){const v=voices[id];if(!v)continue;const s=dot(e,v.c);if(s>bs){bs=s;best=id}}
+ if(best&&bs>=S.sens)return{id:best,learn:bs<0.97};
+ if(secs<1.6)return{id:best&&bs>=S.sens-0.12?best:cur,learn:false};
+ const fresh=manual.find(id=>!voices[id]);if(fresh)return{id:fresh,learn:true};
+ if(manual.length<6)return{id:newPerson(),learn:true};return{id:best||cur,learn:false}}
 
-/* Listening: the browser's own speech recognition */
+/* Smart listening: one microphone feed, split into phrases at pauses, words and voices worked out on the device */
+let worker=null,modelState="idle",svOK=false;
+function prep(t,p){const el=$("#prep");if(!t){el.classList.remove("show");return}el.classList.add("show");$("#preptxt").textContent=t;$("#bar i").style.width=(p==null?0:Math.round(p*100))+"%";$("#bar").style.display=p==null?"none":""}
+function loadModels(){if(worker)return;modelState="loading";prep("Getting ready: downloading the listening tools (once only)…",0);
+ try{worker=new Worker("worker.js",{type:"module"})}catch(e){modelState="failed";prep("");return}
+ worker.onmessage=({data:m})=>{
+  if(m.type=="progress"){if(modelState=="loading"&&m.total)prep(`Getting ready: ${Math.round(m.loaded/1048576)} of ${Math.round(m.total/1048576)} MB (once only)`,m.loaded/m.total)}
+  else if(m.type=="asr-ready"){modelState="ready";prep("Words are ready. Still getting the voice part ready…",null);if(running)status("Listening")}
+  else if(m.type=="sv-ready"){svOK=true;prep("")}
+  else if(m.type=="sv-failed"){prep("");msg("Telling voices apart isn't working on this device. Tap a person's name at the bottom while they talk.")}
+  else if(m.type=="failed"){modelState="failed";prep("");if(running)stop();msg("The listening tools couldn't load. Check the internet connection, or switch to Simple in Settings.")}
+  else engine&&engine.onResult&&engine.onResult(m)};
+ worker.onerror=()=>{modelState="failed";prep("");if(running)stop();msg("This browser couldn't start the listening tools. Switch to Simple in Settings.")}}
+function smartEngine(){const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();ac.resume&&ac.resume();
+ let stream,src,proc,closed=false,ph=null,pre=[],nf=0.004,silent=0,lastInterim=0,busy=0,pid=0,lastEnd=0;const FR=480;let carry=new Float32Array(0);
+ const ratio=ac.sampleRate/16000;
+ let pos=0;
+ function down(inp){const out=[];while(pos+ratio<=inp.length){let s=0,n=0;for(let i=Math.max(0,Math.floor(pos));i<Math.ceil(pos+ratio)&&i<inp.length;i++){s+=inp[i];n++}out.push(n?s/n:0);pos+=ratio}pos-=inp.length;return Float32Array.from(out)}
+ function join(chunks){let n=0;for(const c of chunks)n+=c.length;const a=new Float32Array(n);let o=0;for(const c of chunks){a.set(c,o);o+=c.length}return a}
+ function frame(f){let e=0;for(let i=0;i<f.length;i++)e+=f[i]*f[i];const r=Math.sqrt(e/f.length);
+  $("#level i").style.width=Math.min(100,r/0.08*100)+"%";
+  const on=Math.max(nf*3.2,0.006),off=Math.max(nf*2,0.004);
+  if(!ph){pre.push(f);if(pre.length>8)pre.shift();if(r<on){nf=nf*0.97+r*0.03;return}ph={chunks:pre.slice(),id:++pid,t:Date.now()};pre=[];silent=0;return}
+  ph.chunks.push(f);silent=r<off?silent+1:0;const len=ph.chunks.length*FR/16000;
+  if(silent>=18||len>=12)end();else if(len>1.2&&Date.now()-lastInterim>1400&&busy==0&&modelState=="ready"){lastInterim=Date.now();busy++;worker.postMessage({type:"interim",id:ph.id,audio:join(ph.chunks)})}}
+ function end(){const p=ph,silent0=silent;ph=null;pre=[];silent=0;const trim=Math.min(silent0,12,p.chunks.length-1),audio=join(p.chunks.slice(0,p.chunks.length-trim));
+  if(audio.length<16000*0.35){interim("");return}
+  if(modelState!="ready"){interim("");return}
+  busy++;worker.postMessage({type:"final",id:p.id,audio,secs:audio.length/16000});pending[p.id]=audio.length/16000;interim("…",true)}
+ const pending={};
+ const eng={onResult(m){busy=Math.max(0,busy-1);if(closed)return;
+   if(m.type=="interim"){if(ph&&m.id==ph.id&&m.text)interim(m.text,true);return}
+   if(m.type=="final"){const secs=pending[m.id]||0;delete pending[m.id];interim(ph?"…":"",true);if(!ph)interim("");
+    if(!m.text||/^\W*$/.test(m.text))return;let id=cur,lrn=false;
+    if(teach){id=teach;teach=null;lrn=true}else if(m.emb&&svOK){const r=match(m.emb,secs);id=r.id;lrn=r.learn}
+    if(lrn&&m.emb)learn(id,m.emb);if(id!=cur){cur=id;store.set("cur",cur);renderChips()}add(id,m.text,m.emb?{e:m.emb}:null)}},
+  stop(){closed=true;if(ph&&modelState=="ready")end();try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}stream&&stream.getTracks().forEach(t=>t.stop());try{ac.close()}catch(e){}}};
+ navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}).then(st=>{
+  if(closed){st.getTracks().forEach(t=>t.stop());return}stream=st;src=ac.createMediaStreamSource(st);proc=ac.createScriptProcessor(4096,1,1);
+  proc.onaudioprocess=ev=>{if(closed)return;const d=down(ev.inputBuffer.getChannelData(0));const all=new Float32Array(carry.length+d.length);all.set(carry);all.set(d,carry.length);let o=0;for(;o+FR<=all.length;o+=FR)frame(all.slice(o,o+FR));carry=all.slice(o)};
+  src.connect(proc);proc.connect(ac.destination)})
+ .catch(()=>{fail("The microphone is blocked. On iPad: Settings app → Safari → Microphone → Allow, then reload this page and tap Start.")});
+ return eng}
+
+/* Simple listening: Safari's own speech recognition, people tapped by hand */
+function simpleEngine(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R)throw new Error("This browser can't turn speech into text by itself. Switch to 'Tells people apart' in Settings.");
+ let r,stopped=false,fails=0;
+ function boot(){r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;
+  r.onresult=ev=>{fails=0;let tmp="";for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i];if(x.isFinal)add(cur,x[0].transcript);else tmp+=x[0].transcript}interim(tmp)};
+  r.onerror=ev=>{if(ev.error=="not-allowed"||ev.error=="service-not-allowed"){stopped=true;fail("The microphone or speech recognition is blocked. Allow them for this page in Settings, then tap Start again.")}else if(ev.error!="no-speech"&&ev.error!="aborted")fails++};
+  r.onend=()=>{interim("");if(stopped||!running)return;if(fails>5){fail("Listening keeps stopping. Check the internet connection and tap Start again.");return}setTimeout(()=>{if(running&&!stopped)try{boot()}catch(e){}},250)};
+  r.start()}
+ boot();return{stop(){stopped=true;try{r.stop()}catch(e){}}}}
+
 function status(t){$("#stxt").textContent=t}
 function msg(t){const m=$("#msg");m.textContent=t||"";m.classList.toggle("show",!!t)}
 async function keepAwake(){try{if(navigator.wakeLock&&running)wake=await navigator.wakeLock.request("screen")}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")keepAwake()});
-function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!R)throw new Error("This browser can't turn speech into text. On iPad or iPhone use Safari; on a computer use Chrome or Edge.");
- let r,stopped=false,fails=0;
- function boot(){r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;
-  r.onresult=ev=>{fails=0;let tmp="";for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i];if(x.isFinal){const w=who();if(w.id!=cur){cur=w.id;store.set("cur",cur);renderChips()}add(w.id,x[0].transcript,w.f)}else tmp+=x[0].transcript}interim(tmp)};
-  r.onerror=ev=>{if(ev.error=="not-allowed"||ev.error=="service-not-allowed"){stopped=true;fail("The microphone or speech recognition is blocked. Allow them for this page in the browser's settings, then tap Start again. (Inside a Claude preview they are always off: open the app from its own web address.)")}
-   else if(ev.error=="audio-capture"&&V.on){voiceStop();S.guess=0;save("guess");apply();msg("This device can't guess voices and listen at the same time, so voice guessing is off. Tap names while people talk.")}
-   else if(ev.error!="no-speech"&&ev.error!="aborted")fails++};
-  r.onend=()=>{interim("");if(stopped||!running)return;if(fails>5){if(V.on){voiceStop();S.guess=0;apply();fails=0;msg("Listening kept stopping, so voice guessing is off until the app is opened again.")}else{fail("Listening keeps stopping. Check the internet connection and tap Start again.");return}}setTimeout(()=>{if(running&&!stopped)try{boot()}catch(e){}},250)};
-  r.start()}
- boot();return{stop(){stopped=true;try{r.stop()}catch(e){}}}}
 function fail(t){stop();msg(t)}
 function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.set("entries",entries);renderAll()}
- try{rec=listen()}catch(e){msg(e.message);return}voiceStart();
- running=true;document.body.classList.add("on");$("#go").textContent="Stop";status("Listening");keepAwake()}
-function stop(){running=false;if(rec){const r=rec;rec=null;r.stop()}voiceStop();interim("");teach=null;document.body.classList.remove("on");$("#go").textContent="Start listening";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
+ try{if(S.mode=="smart"){if(!canSmart)throw new Error("This browser can't run the voice tools. Switch to Simple in Settings.");loadModels();engine=smartEngine()}else engine=simpleEngine()}catch(e){msg(e.message);return}
+ running=true;document.body.classList.add("on");$("#go").textContent="Stop";status(S.mode=="smart"&&modelState!="ready"?"Getting ready…":"Listening");keepAwake()}
+function stop(){running=false;if(engine){const e=engine;engine=null;e.stop()}interim("");teach=null;document.body.classList.remove("on");$("#go").textContent="Start listening";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
 $("#go").onclick=()=>running?stop():start();
 
 /* Settings */
@@ -247,10 +282,10 @@ $("#size").oninput=e=>{S.fs=+e.target.value;save("fs");apply()};
 const size=d=>{S.fs=Math.max(20,Math.min(120,S.fs+d));save("fs");apply();stick()};
 $("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
 $("#look").onclick=()=>{S.look=LOOKS[(LOOKS.indexOf(S.look)+1)%LOOKS.length];save("look");apply()};
-const seg=(g,k,num)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;S[k]=num?+b.dataset.v:b.dataset.v;save(k);apply();
- if(k=="times")renderAll();if(k=="guess"&&running){S.guess?voiceStart():voiceStop()}};
-seg("#font","font");seg("#times","times",1);seg("#guess","guess",1);seg("#sens","sens",1);
-$("#forget").onclick=()=>{prof={};store.set("prof",prof);act("Learned voices forgotten. Names are kept.")};
+const seg=(g,k,num,key)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;if(k=="mode"&&running)stop();S[k]=num?+b.dataset.v:b.dataset.v;save(k,key);apply();
+ if(k=="times")renderAll();if(k=="mode"&&S.mode=="smart"&&canSmart)loadModels()};
+seg("#font","font");seg("#times","times",1);seg("#mode","mode",0,"mode3");seg("#sens","sens",1,"sens3");
+$("#forget").onclick=()=>{voices={};store.set("voices",voices);act("Learned voices forgotten. Names are kept.")};
 function plain(){return entries.map(e=>`${S.times?fmt(e.t0||e.t)+" ":""}${spk(e.spk).name}: ${e.text}`).join("\n\n")}
 const act=t=>{$("#actMsg").textContent=t;setTimeout(()=>$("#actMsg").textContent="",5000)};
 $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(plain());act("Copied.")}catch(e){act("Copying isn't allowed here.")}};
@@ -269,13 +304,15 @@ function person(id,eid){naming=id;fixing=eid?entries.find(e=>e.id==eid):null;con
  $("#nameIn").value=s.name;const w=$("#swatches");w.replaceChildren();
  for(let i=0;i<6;i++){const b=document.createElement("button");b.className="sw";b.style.setProperty("--c",`var(--s${i})`);b.setAttribute("aria-label","Colour "+(i+1));b.setAttribute("aria-pressed",s.c==i);b.onclick=()=>{s.c=i;store.set("speakers",speakers);[...w.children].forEach((x,j)=>x.setAttribute("aria-pressed",j==i));renderAll();renderChips()};w.append(b)}
  open("#nameSheet")}
-function reassign(id){if(fixing){fixing.spk=id;if(fixing.f&&!fixing.sample)learn(id,fixing.f);store.set("entries",entries)}if(running){cur=id;store.set("cur",cur)}close($("#nameSheet"));renderAll();renderChips()}
+function reassign(id){if(fixing){fixing.spk=id;if(fixing.f&&fixing.f.e)learn(id,fixing.f.e);store.set("entries",entries)}if(running){cur=id;store.set("cur",cur)}close($("#nameSheet"));renderAll();renderChips()}
 log.addEventListener("click",e=>{const w=e.target.closest(".who");if(w&&w.dataset.e&&!w.closest(".interim"))person(w.dataset.id,w.dataset.e)});
 const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).name=v;store.set("speakers",speakers)}close($("#nameSheet"));renderAll();renderChips()};
 $("#nameOk").onclick=nameOk;$("#nameIn").addEventListener("keydown",e=>{if(e.key=="Enter")nameOk()});
 
 if(!manual.includes(cur))cur=manual[0];
+try{localStorage.removeItem("cap.prof")}catch(e){}
 apply();renderAll();
+if(S.mode=="smart"&&canSmart)loadModels();
 }
 </script>
 </body>

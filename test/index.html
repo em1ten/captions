@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Captions self-test</title></head>
+<body style="font:16px system-ui;padding:16px">
+<h1>Captions self-test</h1>
+<p>Checks the on-device listening tools with four recorded phrases from two synthetic voices (A and B).</p>
+<pre id="out">Starting…</pre>
+<script>
+const out=document.getElementById("out"),log=t=>{out.textContent+="\n"+t};
+function pcm(buf){const v=new DataView(buf);let o=12;while(o<v.byteLength){const id=String.fromCharCode(v.getUint8(o),v.getUint8(o+1),v.getUint8(o+2),v.getUint8(o+3)),sz=v.getUint32(o+4,true);if(id=="data"){const n=sz/2,a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=v.getInt16(o+8+i*2,true)/32768;return a}o+=8+sz}}
+const w=new Worker("../worker.js",{type:"module"}),res={},t0=performance.now();let sent={};
+w.onerror=e=>log("WORKER ERROR "+(e.message||e));
+w.onmessage=async({data:m})=>{
+ if(m.type=="progress")return;
+ if(m.type!="final")log(((performance.now()-t0)/1000).toFixed(1)+"s "+m.type+" "+(m.device||m.error||""));
+ if(m.type=="sv-ready"){for(const n of ["a1","b1","a2","b2"]){const a=pcm(await (await fetch(n+".wav")).arrayBuffer());sent[n]=performance.now();w.postMessage({type:"final",id:n,audio:a})}}
+ if(m.type=="final"){res[m.id]=m;log(`${m.id} (${((performance.now()-sent[m.id])/1000).toFixed(2)}s): "${m.text}" emb=${m.emb?m.emb.length:null}`);
+  if(Object.keys(res).length==4){const ids=Object.keys(res).sort();const d=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+   for(const x of ids)log(x+": "+ids.map(y=>y+"="+d(res[x].emb,res[y].emb).toFixed(3)).join("  "));log("DONE")}}};
+</script></body></html>
