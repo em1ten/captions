@@ -33,10 +33,13 @@ async function load() {
   await voice(new Float32Array(SR));
   postMessage({ type: "ready" });
 }
-function resetVad() { vadState = new Tensor("float32", new Float32Array(256), [2, 1, 128]); }
+let vadCtx = new Float32Array(64);
+function resetVad() { vadState = new Tensor("float32", new Float32Array(256), [2, 1, 128]); vadCtx = new Float32Array(64); }
 
 async function speechProb(frame) {
-  const o = await vad({ input: new Tensor("float32", frame, [1, FRAME]), sr: srT, state: vadState });
+  // Silero v5 expects the last 64 samples of the previous frame in front of each 512-sample frame
+  const inp = new Float32Array(64 + FRAME); inp.set(vadCtx); inp.set(frame, 64); vadCtx = frame.slice(FRAME - 64);
+  const o = await vad({ input: new Tensor("float32", inp, [1, inp.length]), sr: srT, state: vadState });
   vadState = o.stateN;
   return o.output.data[0];
 }
