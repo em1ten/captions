@@ -55,6 +55,10 @@ footer{border-top:2px solid var(--line);padding:12px 14px;display:flex;flex-dire
 .gorow{display:flex;gap:10px}#newc{flex:none;min-height:76px;font-size:19px;line-height:1.15;max-width:38%}
 .big{flex:1;min-height:64px;font-size:22px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #nameIn{font-size:24px;min-height:60px}
+#prep{display:none;font-size:18px;color:var(--soft)}#prep.show{display:block}
+#bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}#bar i{display:block;height:100%;width:0;background:var(--go);transition:width .3s}
+#level{height:8px;border-radius:5px;background:var(--line);overflow:hidden;display:none}body.on.auto #level{display:block}#level i{display:block;height:100%;width:0;background:var(--go)}
+body.auto #emptyTap,body:not(.auto) #emptyAuto{display:none}
 #resume{min-height:76px;font-size:22px;background:#ffe600;color:#000;border-color:#000;border-width:3px}
 body.paused #dot{background:#e0a800;animation:none}
 #nameSheet{align-items:flex-start}#nameSheet .card{border-radius:0 0 22px 22px;padding-top:calc(20px + env(safe-area-inset-top))}
@@ -94,11 +98,13 @@ a{color:var(--s0)}
   <button id="openSet" aria-label="Settings">Settings</button>
 </header>
 <main id="log" aria-live="polite" aria-label="Conversation">
-  <div id="empty"><b>Tap Start and put the screen where everyone can see it.</b><br>When someone else starts talking, tap their name at the bottom. Their words then appear in their colour.</div>
+  <div id="empty"><b>Tap Start and put the screen where everyone can see it.</b><br><span id="emptyAuto">It works out who is talking by their voice and gives each person a colour. Tap a name to type the person's real name; it remembers them next time.</span><span id="emptyTap">When someone else starts talking, tap their name at the bottom. Their words then appear in their colour.</span></div>
 </main>
 <button id="latest">↓ Newest words</button>
 <footer>
   <div id="msg" role="alert"></div>
+  <div id="prep"><span id="preptxt"></span><div id="bar"><i></i></div></div>
+  <div id="level" aria-hidden="true"><i></i></div>
   <button id="resume" style="display:none">Listening paused. Tap here to carry on</button>
   <div id="chips" aria-label="Who is talking"></div>
   <div class="gorow"><button id="go">Start</button><button id="newc">New<br>conversation</button></div>
@@ -107,7 +113,11 @@ a{color:var(--s0)}
 <div class="sheet" id="set" role="dialog" aria-modal="true" aria-labelledby="setH">
  <div class="card">
   <h2 id="setH">Settings <button data-close>Done</button></h2>
-  <div class="row"><label for="lang">Language</label>
+  <div class="row"><p class="l">Who's talking</p>
+   <div class="seg" id="mode"><button data-v="auto">Automatic</button><button data-v="tap">Tap a name</button></div>
+   <small id="modeHelp"></small>
+  </div>
+  <div class="row" id="langRow"><label for="lang">Language</label>
    <select id="lang"></select>
   </div>
   <div class="row"><label for="size">Text size</label>
@@ -124,8 +134,8 @@ a{color:var(--s0)}
    <small id="actMsg" aria-live="polite"></small>
   </div>
   <div class="row"><p class="l">People</p>
-   <div class="acts"><button id="resetPeople" class="danger">Remove everyone but one</button></div>
-   <small>Names stay saved on this device for next time.</small>
+   <div class="acts"><button id="resetPeople" class="danger">Forget everyone</button></div>
+   <small>Names and voices stay saved on this device, so people are recognised next time.</small>
   </div>
  </div>
 </div>
@@ -148,15 +158,17 @@ const LANGS=[["English (UK)","en-GB"],["English (US)","en-US"],["English (Austra
 const LOOKS=["auto","dark","light","yellow"], LOOKNAME={auto:"Colours",dark:"Dark",light:"Light",yellow:"Yellow"};
 const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v))}catch(e){}}};
 try{for(const k of ["prof","voices","mode3","sens3","sens4","guess","eng","key"])localStorage.removeItem("cap."+k)}catch(e){}
-const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang",(navigator.language||"en-GB").startsWith("en-US")?"en-US":"en-GB"),times:store.get("times",0)};
+const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang",(navigator.language||"en-GB").startsWith("en-US")?"en-US":"en-GB"),times:store.get("times",0),mode:"tap"};
 let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), seq=store.get("seq",1);
 if(!Array.isArray(manual)||!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];
 let running=false, engine=null, wake=null, interimEl=null;
 const log=$("#log"), emptyEl=$("#empty");
 
 function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+((parseInt(id.slice(1))||0)+1),c};store.set("speakers",speakers)}return speakers[id]}
-function apply(){root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
- for(const [g,v] of [["#font",S.font],["#times",String(S.times)]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);renderChips()}
+function apply(){document.body.classList.toggle("auto",S.mode=="auto");$("#langRow").style.display=S.mode=="auto"?"none":"";
+ $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 80 MB (use Wi-Fi); after that it starts in a few seconds.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
+ root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
+ for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#mode",S.mode]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);renderChips()}
 function save(k){store.set(k,S[k])}
 function fmt(t){return new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
 
@@ -175,21 +187,21 @@ function stick(force){if(force||follow){log.scrollTop=log.scrollHeight;$("#lates
 log.addEventListener("scroll",()=>{follow=nearBottom();if(follow)$("#latest").style.display="none"});
 $("#latest").onclick=()=>{follow=true;stick(true)};
 function add(id,text){text=(text||"").trim();if(!text)return;const now=Date.now(),last=entries[entries.length-1];emptyEl.remove();
- if(last&&last.spk==id&&now-last.t<20000&&!last.sample){last.text+=" "+text;last.t=now;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
- else{const e={id:seq++,spk:id,text,t:now,t0:now};store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
- store.set("entries",entries);stick()}
+ let rid;if(last&&last.spk==id&&now-last.t<20000&&!last.sample){last.text+=" "+text;last.t=now;rid=last.id;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
+ else{const e={id:seq++,spk:id,text,t:now,t0:now};rid=e.id;store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
+ store.set("entries",entries);stick();return rid}
 function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
- emptyEl.remove();const b=blk({spk:cur,text});b.classList.add("interim");
+ emptyEl.remove();const b=blk({spk:cur,text});b.classList.add("interim");if(S.mode=="auto"){b.style.setProperty("--c","var(--soft)");b.querySelector(".who span").textContent="…"}
  if(interimEl&&interimEl.isConnected)interimEl.replaceWith(b);else log.append(b);interimEl=b;stick()}
 
 /* Who's talking: one tap switches */
 function newPerson(){let i=0;while(manual.includes("m"+i))i++;const id="m"+i;manual.push(id);store.set("manual",manual);spk(id);return id}
 function switchTo(id){if(id==cur)return;if(engine)engine.switched();cur=id;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)}
 function renderChips(){const c=$("#chips");c.replaceChildren();
- const l=document.createElement("span");l.className="hint";l.textContent="Who's talking? Tap a name:";c.append(l);
- for(const id of manual){const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
-  b.onclick=()=>id==cur?person(id):switchTo(id);c.append(b)}
- if(manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="+ Add person";a.onclick=()=>{const id=newPerson();switchTo(id);renderChips();person(id,null,true)};c.append(a)}}
+ const auto=S.mode=="auto",l=document.createElement("span");l.className="hint";l.textContent=auto?"People (tap a name to change it):":"Who's talking? Tap a name:";c.append(l);
+ for(const id of manual){if(auto&&!voices[id]&&!entries.some(x=>x.spk==id)&&manual.length>1)continue;const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
+  b.onclick=()=>auto||id==cur?person(id):switchTo(id);c.append(b)}
+ if(!auto&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="+ Add person";a.onclick=()=>{const id=newPerson();switchTo(id);renderChips();person(id,null,true)};c.append(a)}}
 
 /* Listening: Safari's own speech recognition. Starts at once, nothing to download.
    Safari only lets listening (re)start from a tap, so: switching person never restarts it,
@@ -221,6 +233,67 @@ function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
   hold(){if(held)return;flush();held=true;gen++;active=false;try{r.abort()}catch(e){}},
   resume(){held=false;fails=0;resumeUI(false);boot()},
   get active(){return active},get held(){return held}}}
+/* Automatic: one microphone feed is split into phrases at each pause. On this device, a small model turns
+   each phrase into words and another makes a voiceprint, which is matched to the people heard before. */
+const canAuto=!!(window.Worker&&window.WebAssembly&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&location.protocol!="file:")||!!window.__forceAuto;
+let worker=null,modelState="idle",voices=store.get("voices6",{});const embs={};
+const MATCH=0.55;
+function prep(t,p){const el=$("#prep");if(!t){el.classList.remove("show");return}el.classList.add("show");$("#preptxt").textContent=t;$("#bar").style.display=p==null?"none":"";$("#bar i").style.width=Math.round((p||0)*100)+"%"}
+function loadModels(){if(worker||!canAuto)return;modelState="loading";prep("Getting ready (first time only)…",0);
+ try{worker=new Worker(window.__workerURL||"worker.js",{type:"module"})}catch(e){modelState="failed";prep("");return}
+ worker.onmessage=({data:m})=>{
+  if(m.type=="progress"){if(modelState=="loading"&&m.total>1e6)prep(`Getting ready (first time only): ${Math.round(m.loaded/1e6)} of ${Math.round(m.total/1e6)} MB`,m.loaded/m.total)}
+  else if(m.type=="ready"){modelState="ready";prep("");if(running)status(resumeOn?"Paused":"Listening")}
+  else if(m.type=="failed"){modelState="failed";prep("");autoFailed()}
+  else engine&&engine.onResult&&engine.onResult(m)};
+ worker.onerror=()=>{modelState="failed";prep("");autoFailed()}}
+function autoFailed(){if(S.mode!="auto")return;const was=running;if(running)stop();S.mode="tap";apply();msg("Automatic names couldn't start on this device (check the Wi-Fi the first time). It's using tap-a-name for now"+(was?": tap Start again.":"."))}
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+function learn(id,e){if(!e)return;const v=voices[id];if(!v)voices[id]={c:Array.from(e),n:1};else{const k=Math.min(v.n,30);let n=0;const c=v.c.map((x,i)=>{const y=(x*k+e[i])/(k+1);n+=y*y;return y});n=Math.sqrt(n)||1;v.c=c.map(x=>x/n);v.n++}store.set("voices6",voices)}
+function match(e,secs){let best=null,bs=-1;for(const id of manual){const v=voices[id];if(!v)continue;const s=dot(e,v.c);if(s>bs){bs=s;best=id}}
+ if(best&&bs>=MATCH)return{id:best,learn:bs<0.95};
+ if(secs<1.5)return{id:best&&bs>=MATCH-0.15?best:cur,learn:false};
+ const fresh=manual.find(id=>!voices[id]&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};
+ if(manual.length<6)return{id:newPerson(),learn:true};return{id:best||cur,learn:false}}
+function forgetUnnamed(){/* people never named are dropped at a new conversation, so visitors don't pile up */
+ manual=manual.filter(id=>{const s=speakers[id];const keep=!s||!/^Person \d+$/.test(s.name)||entries.some(x=>x.spk==id);if(!keep){delete voices[id];delete speakers[id]}return keep});
+ if(!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];store.set("manual",manual);store.set("voices6",voices);store.set("speakers",speakers);store.set("cur",cur)}
+function autoEngine(){const AC=window.AudioContext||window.webkitAudioContext;let ac=new AC();
+ let stream=null,src=null,proc=null,closed=false,ph=null,pre=[],nf=0.003,silent=0,lastInterim=0,out=0,pid=0,pos=0,carry=new Float32Array(0),phraseSpk={};
+ const FR=480;
+ function down(inp){const ratio=ac.sampleRate/16000,o=[];while(pos+ratio<=inp.length){let s=0,n=0;for(let i=Math.max(0,Math.floor(pos));i<Math.ceil(pos+ratio)&&i<inp.length;i++){s+=inp[i];n++}o.push(n?s/n:0);pos+=ratio}pos-=inp.length;return Float32Array.from(o)}
+ function join(ch){let n=0;for(const c of ch)n+=c.length;const a=new Float32Array(n);let o=0;for(const c of ch){a.set(c,o);o+=c.length}return a}
+ function frame(f){let e=0;for(let i=0;i<f.length;i++)e+=f[i]*f[i];const r=Math.sqrt(e/f.length);
+  $("#level i").style.width=Math.min(100,r/0.06*100)+"%";
+  const on=Math.max(nf*3,0.004),off=Math.max(nf*2,0.003);
+  if(!ph){pre.push(f);if(pre.length>10)pre.shift();if(r<on){nf=nf*0.98+Math.min(r,0.05)*0.02;return}ph={ch:pre.slice(),id:++pid};pre=[];silent=0;return}
+  ph.ch.push(f);silent=r<off?silent+1:0;const len=ph.ch.length*FR/16000;
+  if(silent>=20||len>=10)end();
+  else if(len>1.5&&Date.now()-lastInterim>1500&&out==0&&modelState=="ready"){lastInterim=Date.now();out++;worker.postMessage({type:"interim",id:ph.id,audio:join(ph.ch)})}}
+ function end(){const p=ph,sil=silent;ph=null;pre=[];silent=0;const trim=Math.min(sil,14,p.ch.length-1),audio=join(p.ch.slice(0,p.ch.length-trim));
+  if(audio.length<16000*0.4)return;out++;worker.postMessage({type:"final",id:p.id,audio});interim("…")}
+ function capture(){if(!ac||ac.state=="closed")ac=new AC();ac.resume&&ac.resume();pos=0;carry=new Float32Array(0);
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}).then(st=>{
+   if(closed){st.getTracks().forEach(t=>t.stop());return}stream=st;const tr=st.getAudioTracks()[0];
+   tr.onended=()=>{if(!closed&&running)resumeUI(true)};
+   src=ac.createMediaStreamSource(st);proc=ac.createScriptProcessor(4096,1,1);
+   proc.onaudioprocess=ev=>{if(closed)return;const d=down(ev.inputBuffer.getChannelData(0)),all=new Float32Array(carry.length+d.length);all.set(carry);all.set(d,carry.length);let o=0;for(;o+FR<=all.length;o+=FR)frame(all.subarray(o,o+FR).slice());carry=all.slice(o)};
+   src.connect(proc);proc.connect(ac.destination);
+   ac.onstatechange=()=>{if(!closed&&running&&ac.state!="running")resumeUI(true);else if(ac.state=="running")resumeUI(false)}})
+  .catch(()=>fail("The microphone is blocked. Tap Start again and choose Allow. If no question appears: open the Settings app → Apps → Safari → Microphone → Allow."))}
+ capture();
+ return{
+  onResult(m){out=Math.max(0,out-1);if(closed)return;
+   if(m.type=="interim"){if(ph&&m.id==ph.id&&m.text)interim(m.text);return}
+   if(m.type!="final")return;if(!ph)interim("");else interim("…");
+   const t=(m.text||"").trim();if(!t||/^[\W_]*$/.test(t))return;
+   const r=m.emb?match(m.emb,m.secs):{id:cur,learn:false};if(r.learn)learn(r.id,m.emb);
+   if(r.id!=cur){cur=r.id;store.set("cur",cur);renderChips()}const eid=add(r.id,t);if(eid&&m.emb)(embs[eid]=embs[eid]||[]).push(m.emb)},
+  stop(){closed=true;if(ph&&modelState=="ready")end();closed=true;try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}stream&&stream.getTracks().forEach(t=>t.stop());try{ac.close()}catch(e){}},
+  switched(){},clear(){interim("")},hold(){},
+  resume(){const tr=stream&&stream.getAudioTracks()[0];if(!stream||!tr||tr.readyState=="ended"){try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}capture()}else{ac.resume&&ac.resume()}resumeUI(false)},
+  get active(){return !!stream&&ac.state=="running"},get held(){return false}}}
+
 let resumeOn=false;
 function resumeUI(on){resumeOn=on;$("#resume").style.display=on?"":"none";if(running)status(on?"Paused":"Listening");document.body.classList.toggle("paused",on)}
 
@@ -232,13 +305,13 @@ $("#resume").onclick=()=>{if(engine)engine.resume()};
 document.addEventListener("pointerdown",e=>{if(resumeOn&&running&&engine&&!engine.held&&!e.target.closest("#go,#resume,.sheet"))engine.resume()},true);
 function fail(t){stop();msg(t)}
 function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.set("entries",entries);renderAll()}
- try{engine=listen()}catch(e){msg(e.message);return}
- running=true;document.body.classList.add("on");$("#go").textContent="Stop";status("Listening");keepAwake()}
+ try{if(S.mode=="auto"){if(modelState=="failed"){autoFailed();return}loadModels();engine=autoEngine()}else engine=listen()}catch(e){msg(e.message);return}
+ running=true;document.body.classList.add("on");$("#go").textContent="Stop";status(S.mode=="auto"&&modelState!="ready"?"Getting ready…":"Listening");keepAwake()}
 function stop(){running=false;resumeUI(false);if(engine){const e=engine;engine=null;e.stop()}interim("");document.body.classList.remove("on");$("#go").textContent="Start";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
 $("#go").onclick=()=>running?stop():start();
 let newArm=0,newT=null;$("#newc").onclick=()=>{const b=$("#newc");if(!entries.length&&!interimEl)return;
  if(Date.now()-newArm>4000){newArm=Date.now();b.innerHTML="Tap again<br>to clear";clearTimeout(newT);newT=setTimeout(()=>{b.innerHTML="New<br>conversation"},4000);return}
- newArm=0;clearTimeout(newT);b.innerHTML="New<br>conversation";if(engine)engine.clear();entries=[];store.set("entries",entries);interim("");renderAll();msg("")};
+ newArm=0;clearTimeout(newT);b.innerHTML="New<br>conversation";if(engine)engine.clear();entries=[];for(const k in embs)delete embs[k];store.set("entries",entries);forgetUnnamed();interim("");renderAll();renderChips();msg("")};
 
 /* Settings */
 let lastFocus=null;
@@ -255,29 +328,33 @@ $("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
 $("#look").onclick=()=>{S.look=LOOKS[(LOOKS.indexOf(S.look)+1)%LOOKS.length];save("look");apply()};
 const seg=(g,k,num)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;S[k]=num?+b.dataset.v:b.dataset.v;save(k);apply();if(k=="times")renderAll()};
 seg("#font","font");seg("#times","times",1);
+$("#mode").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.v==S.mode)return;if(running)stop();S.mode=b.dataset.v;store.set("mode6",S.mode);if(S.mode=="auto"){if(modelState=="failed"){worker=null;modelState="idle"}loadModels()}apply();renderAll()};
 function plain(){return entries.map(e=>`${S.times?fmt(e.t0||e.t)+" ":""}${spk(e.spk).name}: ${e.text}`).join("\n\n")}
 const act=t=>{$("#actMsg").textContent=t;setTimeout(()=>$("#actMsg").textContent="",5000)};
 $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(plain());act("Copied.")}catch(e){act("Copying isn't allowed here.")}};
 $("#save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([plain()],{type:"text/plain"}));const d=new Date();a.download=`conversation-${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.txt`;document.body.append(a);a.click();a.remove();act("If nothing downloaded, use Copy text instead.")};
 $("#sample").onclick=()=>{const now=Date.now(),L=[["x0","Hello Mum, did you sleep all right last night?"],["x1","Not too bad, the rain woke me up around four."],["x2","Shall I put the kettle on? Tea for everyone?"],["x1","Yes please, milk and no sugar for me."],["x0","We were thinking of driving to the coast on Sunday if the weather holds."],["x2","The forecast says sunny, about seventeen degrees."]];
  entries=L.map(([s,t],i)=>({id:seq++,spk:s,text:t,t:now-(L.length-i)*60000,t0:now-(L.length-i)*60000,sample:1}));store.set("entries",entries);renderAll();close($("#set"))};
-let rpArm=0;$("#resetPeople").onclick=e=>{if(Date.now()-rpArm>4000){rpArm=Date.now();e.target.textContent="Tap again to remove";setTimeout(()=>e.target.textContent="Remove everyone but one",4000);return}
- rpArm=0;e.target.textContent="Remove everyone but one";manual=["m0"];cur="m0";store.set("manual",manual);store.set("cur",cur);renderChips();act("Done. Everyone else is removed.")};
+let rpArm=0;$("#resetPeople").onclick=e=>{if(Date.now()-rpArm>4000){rpArm=Date.now();e.target.textContent="Tap again to remove";setTimeout(()=>e.target.textContent="Forget everyone",4000);return}
+ rpArm=0;e.target.textContent="Forget everyone";manual=["m0"];cur="m0";voices={};speakers={};store.set("voices6",voices);store.set("speakers",speakers);store.set("manual",manual);store.set("cur",cur);entries=[];store.set("entries",entries);renderAll();renderChips();act("Done. Everyone is forgotten.")};
 
 /* Name a person, or fix who said something */
 let naming=null,fixing=null;
 function person(id,eid,isNew){naming=id;fixing=eid?entries.find(e=>String(e.id)==String(eid)):null;const s=spk(id);
  $("#nameH").textContent=fixing?"Who said this?":isNew?"Who is this?":"Change name";$("#reRow").style.display=fixing?"":"none";$("#nameL").textContent=fixing?"Or change this name":"Name";
- if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}}
+ if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){if(S.mode=="auto"&&!voices[m]&&!entries.some(x=>x.spk==m))continue;const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}if(S.mode=="auto"&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="Someone else";a.onclick=()=>reassign(newPerson());rc.append(a)}}
  $("#nameIn").value=isNew?"":s.name;$("#nameIn").placeholder=s.name;const w=$("#swatches");w.replaceChildren();
  for(let i=0;i<6;i++){const b=document.createElement("button");b.className="sw";b.style.setProperty("--c",`var(--s${i})`);b.setAttribute("aria-label","Colour "+(i+1));b.setAttribute("aria-pressed",s.c==i);b.onclick=()=>{s.c=i;store.set("speakers",speakers);[...w.children].forEach((x,j)=>x.setAttribute("aria-pressed",j==i));renderAll();renderChips()};w.append(b)}
  open("#nameSheet",fixing?"#reChips button":"#nameIn")}
-function reassign(id){if(fixing){fixing.spk=id;store.set("entries",entries)}close($("#nameSheet"));renderAll();renderChips()}
+function reassign(id){if(fixing&&fixing.spk!=id){const old=fixing.spk;fixing.spk=id;for(const e of embs[fixing.id]||[])learn(id,e);store.set("entries",entries);
+  if(!entries.some(x=>x.spk==old)&&speakers[old]&&/^Person \d+$/.test(speakers[old].name)&&manual.length>1){manual=manual.filter(m=>m!=old);delete voices[old];delete speakers[old];store.set("manual",manual);store.set("voices6",voices);store.set("speakers",speakers);if(cur==old){cur=id;store.set("cur",cur)}}}
+ close($("#nameSheet"));renderAll();renderChips()}
 log.addEventListener("click",e=>{const w=e.target.closest(".who");if(w&&w.dataset.e&&!w.closest(".interim"))person(w.dataset.id,w.dataset.e)});
 const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).name=v;store.set("speakers",speakers)}$("#nameIn").blur();close($("#nameSheet"));renderAll();renderChips()};
 $("#nameOk").onclick=nameOk;$("#nameIn").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();nameOk()}});
 
-apply();renderAll();
+S.mode=store.get("mode6",canAuto?"auto":"tap");if(S.mode=="auto"&&!canAuto)S.mode="tap";
+apply();renderAll();if(S.mode=="auto")loadModels();
 }
 </script>
 </body>
