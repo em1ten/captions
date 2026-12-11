@@ -166,7 +166,7 @@ const log=$("#log"), emptyEl=$("#empty");
 
 function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+((parseInt(id.slice(1))||0)+1),c};store.set("speakers",speakers)}return speakers[id]}
 function apply(){document.body.classList.toggle("auto",S.mode=="auto");$("#langRow").style.display=S.mode=="auto"?"none":"";
- $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 80 MB (use Wi-Fi); after that it starts in a few seconds.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
+ $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 75 MB (use Wi-Fi); after that it starts in a few seconds.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
  root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
  for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#mode",S.mode]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);renderChips()}
 function save(k){store.set(k,S[k])}
@@ -259,37 +259,30 @@ function forgetUnnamed(){/* people never named are dropped at a new conversation
  manual=manual.filter(id=>{const s=speakers[id];const keep=!s||!/^Person \d+$/.test(s.name)||entries.some(x=>x.spk==id);if(!keep){delete voices[id];delete speakers[id]}return keep});
  if(!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];store.set("manual",manual);store.set("voices6",voices);store.set("speakers",speakers);store.set("cur",cur)}
 function autoEngine(){const AC=window.AudioContext||window.webkitAudioContext;let ac=new AC();
- let stream=null,src=null,proc=null,closed=false,ph=null,pre=[],nf=0.003,silent=0,lastInterim=0,out=0,pid=0,pos=0,carry=new Float32Array(0),phraseSpk={};
- const FR=480;
+ let stream=null,src=null,proc=null,closed=false,pos=0,waiting=0;
  function down(inp){const ratio=ac.sampleRate/16000,o=[];while(pos+ratio<=inp.length){let s=0,n=0;for(let i=Math.max(0,Math.floor(pos));i<Math.ceil(pos+ratio)&&i<inp.length;i++){s+=inp[i];n++}o.push(n?s/n:0);pos+=ratio}pos-=inp.length;return Float32Array.from(o)}
- function join(ch){let n=0;for(const c of ch)n+=c.length;const a=new Float32Array(n);let o=0;for(const c of ch){a.set(c,o);o+=c.length}return a}
- function frame(f){let e=0;for(let i=0;i<f.length;i++)e+=f[i]*f[i];const r=Math.sqrt(e/f.length);
-  $("#level i").style.width=Math.min(100,r/0.06*100)+"%";
-  const on=Math.max(nf*3,0.004),off=Math.max(nf*2,0.003);
-  if(!ph){pre.push(f);if(pre.length>10)pre.shift();if(r<on){nf=nf*0.98+Math.min(r,0.05)*0.02;return}ph={ch:pre.slice(),id:++pid};pre=[];silent=0;return}
-  ph.ch.push(f);silent=r<off?silent+1:0;const len=ph.ch.length*FR/16000;
-  if(silent>=20||len>=10)end();
-  else if(len>1.5&&Date.now()-lastInterim>1500&&out==0&&modelState=="ready"){lastInterim=Date.now();out++;worker.postMessage({type:"interim",id:ph.id,audio:join(ph.ch)})}}
- function end(){const p=ph,sil=silent;ph=null;pre=[];silent=0;const trim=Math.min(sil,14,p.ch.length-1),audio=join(p.ch.slice(0,p.ch.length-trim));
-  if(audio.length<16000*0.4)return;out++;worker.postMessage({type:"final",id:p.id,audio});interim("…")}
- function capture(){if(!ac||ac.state=="closed")ac=new AC();ac.resume&&ac.resume();pos=0;carry=new Float32Array(0);
+ function capture(){if(!ac||ac.state=="closed")ac=new AC();ac.resume&&ac.resume();pos=0;
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}}).then(st=>{
    if(closed){st.getTracks().forEach(t=>t.stop());return}stream=st;const tr=st.getAudioTracks()[0];
    tr.onended=()=>{if(!closed&&running)resumeUI(true)};
    src=ac.createMediaStreamSource(st);proc=ac.createScriptProcessor(4096,1,1);
-   proc.onaudioprocess=ev=>{if(closed)return;const d=down(ev.inputBuffer.getChannelData(0)),all=new Float32Array(carry.length+d.length);all.set(carry);all.set(d,carry.length);let o=0;for(;o+FR<=all.length;o+=FR)frame(all.subarray(o,o+FR).slice());carry=all.slice(o)};
+   proc.onaudioprocess=ev=>{if(closed)return;const d=down(ev.inputBuffer.getChannelData(0));if(d.length)worker.postMessage({type:"audio",audio:d},[d.buffer])};
    src.connect(proc);proc.connect(ac.destination);
    ac.onstatechange=()=>{if(!closed&&running&&ac.state!="running")resumeUI(true);else if(ac.state=="running")resumeUI(false)}})
   .catch(()=>fail("The microphone is blocked. Tap Start again and choose Allow. If no question appears: open the Settings app → Apps → Safari → Microphone → Allow."))}
  capture();
  return{
-  onResult(m){out=Math.max(0,out-1);if(closed)return;
-   if(m.type=="interim"){if(ph&&m.id==ph.id&&m.text)interim(m.text);return}
-   if(m.type!="final")return;if(!ph)interim("");else interim("…");
+  onResult(m){if(closed)return;
+   if(m.type=="level"){$("#level i").style.width=Math.round(m.p*100)+"%";return}
+   if(m.type=="speech"){waiting++;interim("…");return}
+   if(m.type=="interim"){if(m.text)interim(m.text);return}
+   if(m.type=="drop"||m.type=="done"){waiting=Math.max(0,waiting-1);if(!waiting)interim("");return}
+   if(m.type=="behind"){msg("This device is struggling to keep up, so some words may be missed.");return}
+   if(m.type!="final")return;
    const t=(m.text||"").trim();if(!t||/^[\W_]*$/.test(t))return;
    const r=m.emb?match(m.emb,m.secs):{id:cur,learn:false};if(r.learn)learn(r.id,m.emb);
    if(r.id!=cur){cur=r.id;store.set("cur",cur);renderChips()}const eid=add(r.id,t);if(eid&&m.emb)(embs[eid]=embs[eid]||[]).push(m.emb)},
-  stop(){closed=true;if(ph&&modelState=="ready")end();closed=true;try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}stream&&stream.getTracks().forEach(t=>t.stop());try{ac.close()}catch(e){}},
+  stop(){closed=true;worker&&worker.postMessage({type:"reset"});try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}stream&&stream.getTracks().forEach(t=>t.stop());try{ac.close()}catch(e){}},
   switched(){},clear(){interim("")},hold(){},
   resume(){const tr=stream&&stream.getAudioTracks()[0];if(!stream||!tr||tr.readyState=="ended"){try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}capture()}else{ac.resume&&ac.resume()}resumeUI(false)},
   get active(){return !!stream&&ac.state=="running"},get held(){return false}}}
