@@ -55,6 +55,8 @@ footer{border-top:2px solid var(--line);padding:12px 14px;display:flex;flex-dire
 .gorow{display:flex;gap:10px}#newc{flex:none;min-height:76px;font-size:19px;line-height:1.15;max-width:38%}
 .big{flex:1;min-height:64px;font-size:22px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #nameIn{font-size:24px;min-height:60px}
+#resume{min-height:76px;font-size:22px;background:#ffe600;color:#000;border-color:#000;border-width:3px}
+body.paused #dot{background:#e0a800;animation:none}
 #nameSheet{align-items:flex-start}#nameSheet .card{border-radius:0 0 22px 22px;padding-top:calc(20px + env(safe-area-inset-top))}
 .chip{flex:none;border-color:var(--c);color:var(--c)}
 .chip[aria-pressed=true]{background:var(--c);color:var(--bg)}
@@ -97,6 +99,7 @@ a{color:var(--s0)}
 <button id="latest">↓ Newest words</button>
 <footer>
   <div id="msg" role="alert"></div>
+  <button id="resume" style="display:none">Listening paused. Tap here to carry on</button>
   <div id="chips" aria-label="Who is talking"></div>
   <div class="gorow"><button id="go">Start</button><button id="newc">New<br>conversation</button></div>
 </footer>
@@ -181,51 +184,71 @@ function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;re
 
 /* Who's talking: one tap switches */
 function newPerson(){let i=0;while(manual.includes("m"+i))i++;const id="m"+i;manual.push(id);store.set("manual",manual);spk(id);return id}
-function switchTo(id){if(id==cur)return;if(engine)engine.cut();cur=id;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)}
+function switchTo(id){if(id==cur)return;if(engine)engine.switched();cur=id;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)}
 function renderChips(){const c=$("#chips");c.replaceChildren();
  const l=document.createElement("span");l.className="hint";l.textContent="Who's talking? Tap a name:";c.append(l);
  for(const id of manual){const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
   b.onclick=()=>id==cur?person(id):switchTo(id);c.append(b)}
  if(manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="+ Add person";a.onclick=()=>{const id=newPerson();switchTo(id);renderChips();person(id,null,true)};c.append(a)}}
 
-/* Listening: Safari's own speech recognition. Starts at once, nothing to download. */
+/* Listening: Safari's own speech recognition. Starts at once, nothing to download.
+   Safari only lets listening (re)start from a tap, so: switching person never restarts it,
+   it pauses while a name is typed and restarts from the Done tap, and if Safari stops by itself
+   a big "Tap to carry on" button appears instead of going quiet. */
 function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!R)throw new Error("This browser can't turn speech into text. On iPad or iPhone, open this page in Safari.");
- let r=null,gen=0,stopped=false,fails=0,pending="",heard=false;
- function boot(){const my=++gen;r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;pending="";
-  r.onresult=ev=>{if(my!==gen)return;fails=0;heard=true;let tmp="";for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i];if(x.isFinal)add(cur,x[0].transcript);else tmp+=x[0].transcript}pending=tmp;interim(tmp)};
+ let r=null,gen=0,stopped=false,held=false,active=false,fails=0,pending="",lastRes=null,cm={};
+ function text(i){const full=lastRes[i][0].transcript,d=cm[i]||0;return full.length>d?full.slice(d):""}
+ function flush(){if(lastRes){for(let i=0;i<lastRes.length;i++)if(!lastRes[i].isFinal){const t=text(i);cm[i]=lastRes[i][0].transcript.length;if(t.trim())add(cur,t)}}pending="";interim("")}
+ function boot(){if(stopped||held)return;const my=++gen;try{r&&r.abort()}catch(e){}
+  r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;pending="";lastRes=null;cm={};active=false;
+  r.onstart=()=>{if(my!==gen)return;active=true;resumeUI(false)};
+  r.onaudiostart=r.onstart;
+  r.onresult=ev=>{if(my!==gen)return;active=true;resumeUI(false);fails=0;lastRes=ev.results;let tmp="";
+   for(let i=ev.resultIndex;i<ev.results.length;i++){const t=text(i);if(ev.results[i].isFinal){add(cur,t);cm[i]=ev.results[i][0].transcript.length}else tmp+=t}
+   pending=tmp;interim(tmp.trim())};
   r.onerror=ev=>{if(my!==gen)return;if(ev.error=="not-allowed"||ev.error=="service-not-allowed"){stopped=true;fail("Safari needs permission to use the microphone and speech recognition. Tap Start again and choose Allow. If no question appears: open the Settings app → Apps → Safari → Microphone → Allow.")}else if(ev.error!="no-speech"&&ev.error!="aborted")fails++};
-  r.onend=()=>{if(my!==gen)return;if(pending){add(cur,pending);pending=""}interim("");if(stopped||!running)return;
-   if(fails>4){fail(heard?"Listening stopped. Check the Wi-Fi, then tap Start.":"No words came through. Check the Wi-Fi, then tap Start. If it still doesn't work, turn on Dictation: Settings app → General → Keyboard → Enable Dictation.");return}
-   setTimeout(()=>{if(running&&!stopped&&my===gen)try{boot()}catch(e){fails++}},200)};
-  r.start()}
+  r.onend=()=>{if(my!==gen)return;active=false;flush();if(stopped||held||!running)return;
+   if(fails>3){resumeUI(true);return}
+   setTimeout(()=>{if(my===gen&&running&&!stopped&&!held)boot()},250)};
+  try{r.start()}catch(e){resumeUI(true);return}
+  setTimeout(()=>{if(my===gen&&!active&&running&&!stopped&&!held)resumeUI(true)},3000)}
  boot();
- return{stop(){stopped=true;const old=r;gen++;if(pending)add(cur,pending);pending="";try{old.stop()}catch(e){}},
-  cut(){if(pending){add(cur,pending);pending=""}interim("");const old=r;gen++;try{old.abort()}catch(e){}setTimeout(()=>{if(running&&!stopped)try{boot()}catch(e){}},150)}}}
+ return{
+  stop(){stopped=true;flush();gen++;try{r.abort()}catch(e){}},
+  switched(){flush()},
+  clear(){if(lastRes)for(let i=0;i<lastRes.length;i++)cm[i]=lastRes[i][0].transcript.length;pending="";interim("")},
+  hold(){if(held)return;flush();held=true;gen++;active=false;try{r.abort()}catch(e){}},
+  resume(){held=false;fails=0;resumeUI(false);boot()},
+  get active(){return active},get held(){return held}}}
+let resumeOn=false;
+function resumeUI(on){resumeOn=on;$("#resume").style.display=on?"":"none";if(running)status(on?"Paused":"Listening");document.body.classList.toggle("paused",on)}
 
 function status(t){$("#stxt").textContent=t}
 function msg(t){const m=$("#msg");m.textContent=t||"";m.classList.toggle("show",!!t)}
 async function keepAwake(){try{if(navigator.wakeLock&&running)wake=await navigator.wakeLock.request("screen")}catch(e){}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")keepAwake()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){keepAwake();setTimeout(()=>{if(running&&engine&&!engine.active&&!engine.held)resumeUI(true)},1500)}});
+$("#resume").onclick=()=>{if(engine)engine.resume()};
+document.addEventListener("pointerdown",e=>{if(resumeOn&&running&&engine&&!engine.held&&!e.target.closest("#go,#resume,.sheet"))engine.resume()},true);
 function fail(t){stop();msg(t)}
 function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.set("entries",entries);renderAll()}
  try{engine=listen()}catch(e){msg(e.message);return}
  running=true;document.body.classList.add("on");$("#go").textContent="Stop";status("Listening");keepAwake()}
-function stop(){running=false;if(engine){const e=engine;engine=null;e.stop()}interim("");document.body.classList.remove("on");$("#go").textContent="Start";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
+function stop(){running=false;resumeUI(false);if(engine){const e=engine;engine=null;e.stop()}interim("");document.body.classList.remove("on");$("#go").textContent="Start";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
 $("#go").onclick=()=>running?stop():start();
 let newArm=0,newT=null;$("#newc").onclick=()=>{const b=$("#newc");if(!entries.length&&!interimEl)return;
  if(Date.now()-newArm>4000){newArm=Date.now();b.innerHTML="Tap again<br>to clear";clearTimeout(newT);newT=setTimeout(()=>{b.innerHTML="New<br>conversation"},4000);return}
- newArm=0;clearTimeout(newT);b.innerHTML="New<br>conversation";if(engine)engine.cut();entries=[];store.set("entries",entries);interim("");renderAll();msg("")};
+ newArm=0;clearTimeout(newT);b.innerHTML="New<br>conversation";if(engine)engine.clear();entries=[];store.set("entries",entries);interim("");renderAll();msg("")};
 
 /* Settings */
 let lastFocus=null;
-function open(id,focusSel){lastFocus=document.activeElement;$(id).classList.add("open");const f=$(id).querySelector(focusSel||"button");f&&f.focus()}
-function close(el){el.classList.remove("open");lastFocus&&lastFocus.focus&&lastFocus.isConnected&&lastFocus.focus()}
+function open(id,focusSel){lastFocus=document.activeElement;if(running&&engine)engine.hold();$(id).classList.add("open");const f=$(id).querySelector(focusSel||"button");f&&f.focus()}
+function close(el){el.classList.remove("open");if(running&&engine&&!document.querySelector(".sheet.open"))engine.resume();try{lastFocus&&lastFocus.isConnected&&lastFocus.focus({preventScroll:true})}catch(e){}}
 for(const sh of document.querySelectorAll(".sheet"))sh.addEventListener("click",e=>{if(e.target===sh||e.target.matches("[data-close]"))close(sh)});
 document.addEventListener("keydown",e=>{if(e.key=="Escape")document.querySelectorAll(".sheet.open").forEach(close)});
 $("#openSet").onclick=()=>open("#set");
 $("#lang").innerHTML=LANGS.map(l=>`<option value="${l[1]}">${l[0]}</option>`).join("");$("#lang").value=S.lang;
-$("#lang").onchange=e=>{S.lang=e.target.value;save("lang");if(running){stop();start()}};
+$("#lang").onchange=e=>{S.lang=e.target.value;save("lang")};
 $("#size").oninput=e=>{S.fs=+e.target.value;save("fs");apply()};
 const size=d=>{S.fs=Math.max(20,Math.min(120,S.fs+d));save("fs");apply();stick()};
 $("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
