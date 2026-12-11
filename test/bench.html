@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Captions model bench</title></head>
+<body style="font:15px system-ui;padding:16px"><h1>Model bench</h1><pre id="out"></pre>
+<script type="module">
+import { pipeline, AutoProcessor, AutoModel, AutoModelForXVector, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+env.allowLocalModels=false;
+const out=document.getElementById("out"),log=t=>{out.textContent+=t+"\n";console.log(t)};
+const q=new URLSearchParams(location.search), DEV=q.get("dev")||"wasm";
+window.BENCH={done:false};
+// 8 LibriSpeech speakers x 6 clips
+const offs=[0,150,300,450,600,750,900,1050],clips=[];
+const ac=new AudioContext();
+async function to16k(buf){const ab=await ac.decodeAudioData(buf);const oc=new OfflineAudioContext(1,Math.ceil(ab.duration*16000),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();return (await oc.startRendering()).getChannelData(0)}
+for(const off of offs){const j=await (await fetch(`https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=clean&split=test&offset=${off}&length=6`)).json();
+ for(const r of j.rows){const a=await to16k(await (await fetch(r.row.audio[0].src)).arrayBuffer());clips.push({spk:r.row.speaker_id,text:r.row.text,a:a.slice(0,16000*8)})}}
+log(`clips: ${clips.length}, speakers: ${new Set(clips.map(c=>c.spk)).size}, dev=${DEV}`);
+const norm=v=>{let n=0;for(const x of v)n+=x*x;n=Math.sqrt(n)||1;return Float32Array.from(v,x=>x/n)};
+const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+function evaluate(name,embs){let same=[],diff=[];for(let i=0;i<embs.length;i++)for(let j=i+1;j<embs.length;j++)(clips[i].spk==clips[j].spk?same:diff).push(dot(embs[i],embs[j]));
+ const m=a=>a.reduce((x,y)=>x+y,0)/a.length;log(`${name}: same ${m(same).toFixed(3)} (min ${Math.min(...same).toFixed(3)})  diff ${m(diff).toFixed(3)} (max ${Math.max(...diff).toFixed(3)})`);
+ // online clustering, 4 speakers interleaved, like a room
+ for(const set of [[0,1,2,3],[4,5,6,7],[0,2,4,6]]){const spks=set.map(i=>clips[i*6].spk);const order=[];for(let k=0;k<6;k++)for(const s of set)order.push(s*6+k);
+  for(const T of [0.4,0.5,0.55,0.6,0.65,0.7,0.75,0.8]){const prof=[];let ok=0;const map={};
+   for(const idx of order){const e=embs[idx];let best=-1,bs=-1;prof.forEach((p,i)=>{const s=dot(e,p.c);if(s>bs){bs=s;best=i}});
+    let id;if(best>=0&&bs>=T)id=best;else if(prof.length<6){prof.push({c:Array.from(e),n:1});id=prof.length-1}else id=best;
+    if(id===best&&bs>=T){const p=prof[id],k=Math.min(p.n,20);p.c=norm(p.c.map((x,i)=>(x*k+e[i])/(k+1)));p.n++}
+    const truth=clips[idx].spk;map[truth]=map[truth]||{};map[truth][id]=(map[truth][id]||0)+1}
+   // accuracy = sum over true speakers of their majority cluster, clusters used once
+   let used=new Set,acc=0;for(const t of Object.keys(map)){const e2=Object.entries(map[t]).sort((a,b)=>b[1]-a[1]);for(const [c,n] of e2){if(!used.has(c)){used.add(c);acc+=n;break}}}
+   log(`   set ${set.join("")} T=${T}: ${acc}/${order.length} right, ${prof.length} people found`)}}}
+async function speaker(name,load,run){const t0=performance.now();let m;try{m=await load()}catch(e){log(name+" LOAD FAIL "+e);return}log(`${name}: loaded in ${((performance.now()-t0)/1000).toFixed(1)}s`);
+ const embs=[];const t1=performance.now();for(const c of clips)embs.push(norm(await run(m,c.a)));log(`${name}: ${((performance.now()-t1)/clips.length).toFixed(0)} ms per phrase (avg ${(clips.reduce((s,c)=>s+c.a.length,0)/clips.length/16000).toFixed(1)}s audio)`);evaluate(name,embs)}
+const which=(q.get("spk")||"we32,we8").split(",");
+if(which.includes("we32"))await speaker("wespeaker fp32 27MB",async()=>({p:await AutoProcessor.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM"),m:await AutoModel.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM",{device:DEV,dtype:"fp32"})}),async({p,m},a)=>{const o=await m(await p(a));const k=Object.keys(o);if(!window._k){window._k=k;log("outputs: "+k.join(",")+" dims "+o[k[0]].dims)}return o[k[0]].data});
+if(which.includes("we8"))await speaker("wespeaker q8 7MB",async()=>({p:await AutoProcessor.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM"),m:await AutoModel.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM",{device:DEV,dtype:"q8"})}),async({p,m},a)=>{const o=await m(await p(a));return o[Object.keys(o)[0]].data});
+if(which.includes("wavlm"))await speaker("wavlm q8 102MB",async()=>({p:await AutoProcessor.from_pretrained("Xenova/wavlm-base-plus-sv"),m:await AutoModelForXVector.from_pretrained("Xenova/wavlm-base-plus-sv",{device:DEV,dtype:"q8"})}),async({p,m},a)=>(await m(await p(a))).embeddings.data);
+for(const id of (q.get("asr")||"onnx-community/moonshine-tiny-ONNX").split(",")){const t0=performance.now();
+ const asr=await pipeline("automatic-speech-recognition",id,{device:DEV,dtype:"q8"});log(`${id}: loaded ${((performance.now()-t0)/1000).toFixed(1)}s`);
+ let tt=0,n=0,errs=0,words=0;for(const c of clips.filter((_,i)=>i%3==0)){const t=performance.now();const r=await asr(c.a,{max_new_tokens:Math.ceil(c.a.length/16000*7)+8});tt+=performance.now()-t;n++;
+  const ref=c.text.toLowerCase().split(/\s+/),hyp=r.text.toLowerCase().replace(/[^a-z' ]/g,"").split(/\s+/).filter(Boolean);
+  const d=Array.from({length:ref.length+1},(_,i)=>[i]);for(let j=1;j<=hyp.length;j++)d[0][j]=j;for(let i=1;i<=ref.length;i++)for(let j=1;j<=hyp.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(ref[i-1]==hyp[j-1]?0:1));errs+=d[ref.length][hyp.length];words+=ref.length;
+  if(n<=3)log(`   "${r.text}"`)}
+ log(`${id}: ${(tt/n).toFixed(0)} ms per phrase, word error ${(100*errs/words).toFixed(1)}%`)}
+log("DONE");window.BENCH.done=true;
+</script></body></html>
