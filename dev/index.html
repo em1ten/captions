@@ -199,7 +199,7 @@ function newPerson(){let i=0;while(manual.includes("m"+i))i++;const id="m"+i;man
 function switchTo(id){if(id==cur)return;if(engine)engine.switched();cur=id;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)}
 function renderChips(){const c=$("#chips");c.replaceChildren();
  const auto=S.mode=="auto",l=document.createElement("span");l.className="hint";l.textContent=auto?"People (tap a name to change it):":"Who's talking? Tap a name:";c.append(l);
- for(const id of manual){if(auto&&!voices[id]&&!entries.some(x=>x.spk==id)&&manual.length>1)continue;const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
+ for(const id of manual){if(auto&&!protos(id).length&&!entries.some(x=>x.spk==id)&&manual.length>1)continue;const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
   b.onclick=()=>auto||id==cur?person(id):switchTo(id);c.append(b)}
  if(!auto&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="+ Add person";a.onclick=()=>{const id=newPerson();switchTo(id);renderChips();person(id,null,true)};c.append(a)}}
 
@@ -236,8 +236,8 @@ function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
 /* Automatic: one microphone feed is split into phrases at each pause. On this device, a small model turns
    each phrase into words and another makes a voiceprint, which is matched to the people heard before. */
 const canAuto=!!(window.Worker&&window.WebAssembly&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&location.protocol!="file:")||!!window.__forceAuto;
-let worker=null,modelState="idle",voices=store.get("voices6",{});const embs={};
-const MATCH=0.55;
+let worker=null,modelState="idle",voices=store.get("voices7",{});const embs={};
+const MATCH=0.5;
 function prep(t,p){const el=$("#prep");if(!t){el.classList.remove("show");return}el.classList.add("show");$("#preptxt").textContent=t;$("#bar").style.display=p==null?"none":"";$("#bar i").style.width=Math.round((p||0)*100)+"%"}
 function loadModels(){if(worker||!canAuto)return;modelState="loading";prep("Getting ready (first time only)…",0);
  try{worker=new Worker(window.__workerURL||"worker.js?v=8",{type:"module"})}catch(e){modelState="failed";prep("");return}
@@ -249,15 +249,20 @@ function loadModels(){if(worker||!canAuto)return;modelState="loading";prep("Gett
  worker.onerror=()=>{modelState="failed";prep("");autoFailed()}}
 function autoFailed(){if(S.mode!="auto")return;const was=running;if(running)stop();S.mode="tap";apply();msg("Automatic names couldn't start on this device (check the Wi-Fi the first time). It's using tap-a-name for now"+(was?": tap Start again.":"."))}
 function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
-function learn(id,e){if(!e)return;const v=voices[id];if(!v)voices[id]={c:Array.from(e),n:1};else{const k=Math.min(v.n,30);let n=0;const c=v.c.map((x,i)=>{const y=(x*k+e[i])/(k+1);n+=y*y;return y});n=Math.sqrt(n)||1;v.c=c.map(x=>x/n);v.n++}store.set("voices6",voices)}
-function match(e,secs){let best=null,bs=-1;for(const id of manual){const v=voices[id];if(!v)continue;const s=dot(e,v.c);if(s>bs){bs=s;best=id}}
+/* Each person keeps up to 5 voiceprints (voices change with distance and loudness); a phrase matches the closest one. */
+function protos(id){const v=voices[id];return v&&v.p?v.p:[]}
+function learn(id,e,force){if(!e)return;const v=voices[id]||(voices[id]={p:[]});let bi=-1,bs=-1;v.p.forEach((q,i)=>{const s=dot(e,q.c);if(s>bs){bs=s;bi=i}});
+ if(bi>=0&&bs>=MATCH&&!force){const q=v.p[bi],k=Math.min(q.n,30);let n=0;const c=q.c.map((x,i)=>{const y=(x*k+e[i])/(k+1);n+=y*y;return y});n=Math.sqrt(n)||1;q.c=c.map(x=>x/n);q.n++}
+ else{if(v.p.length>=5)v.p.sort((a,b)=>b.n-a.n).pop();v.p.push({c:Array.from(e),n:1})}
+ store.set("voices7",voices)}
+function match(e,secs){let best=null,bs=-1;for(const id of manual)for(const q of protos(id)){const s=dot(e,q.c);if(s>bs){bs=s;best=id}}
  if(best&&bs>=MATCH)return{id:best,learn:bs<0.95};
  if(secs<1.5)return{id:best&&bs>=MATCH-0.15?best:cur,learn:false};
- const fresh=manual.find(id=>!voices[id]&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};
+ const fresh=manual.find(id=>!protos(id).length&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};
  if(manual.length<6)return{id:newPerson(),learn:true};return{id:best||cur,learn:false}}
 function forgetUnnamed(){/* people never named are dropped at a new conversation, so visitors don't pile up */
  manual=manual.filter(id=>{const s=speakers[id];const keep=!s||!/^Person \d+$/.test(s.name)||entries.some(x=>x.spk==id);if(!keep){delete voices[id];delete speakers[id]}return keep});
- if(!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];store.set("manual",manual);store.set("voices6",voices);store.set("speakers",speakers);store.set("cur",cur)}
+ if(!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];store.set("manual",manual);store.set("voices7",voices);store.set("speakers",speakers);store.set("cur",cur)}
 function autoEngine(){const AC=window.AudioContext||window.webkitAudioContext;let ac=new AC();
  let stream=null,src=null,proc=null,closed=false,pos=0,waiting=0;
  function down(inp){const ratio=ac.sampleRate/16000,o=[];while(pos+ratio<=inp.length){let s=0,n=0;for(let i=Math.max(0,Math.floor(pos));i<Math.ceil(pos+ratio)&&i<inp.length;i++){s+=inp[i];n++}o.push(n?s/n:0);pos+=ratio}pos-=inp.length;return Float32Array.from(o)}
@@ -329,18 +334,18 @@ $("#save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObj
 $("#sample").onclick=()=>{const now=Date.now(),L=[["x0","Hello Mum, did you sleep all right last night?"],["x1","Not too bad, the rain woke me up around four."],["x2","Shall I put the kettle on? Tea for everyone?"],["x1","Yes please, milk and no sugar for me."],["x0","We were thinking of driving to the coast on Sunday if the weather holds."],["x2","The forecast says sunny, about seventeen degrees."]];
  entries=L.map(([s,t],i)=>({id:seq++,spk:s,text:t,t:now-(L.length-i)*60000,t0:now-(L.length-i)*60000,sample:1}));store.set("entries",entries);renderAll();close($("#set"))};
 let rpArm=0;$("#resetPeople").onclick=e=>{if(Date.now()-rpArm>4000){rpArm=Date.now();e.target.textContent="Tap again to remove";setTimeout(()=>e.target.textContent="Forget everyone",4000);return}
- rpArm=0;e.target.textContent="Forget everyone";manual=["m0"];cur="m0";voices={};speakers={};store.set("voices6",voices);store.set("speakers",speakers);store.set("manual",manual);store.set("cur",cur);entries=[];store.set("entries",entries);renderAll();renderChips();act("Done. Everyone is forgotten.")};
+ rpArm=0;e.target.textContent="Forget everyone";manual=["m0"];cur="m0";voices={};speakers={};store.set("voices7",voices);store.set("speakers",speakers);store.set("manual",manual);store.set("cur",cur);entries=[];store.set("entries",entries);renderAll();renderChips();act("Done. Everyone is forgotten.")};
 
 /* Name a person, or fix who said something */
 let naming=null,fixing=null;
 function person(id,eid,isNew){naming=id;fixing=eid?entries.find(e=>String(e.id)==String(eid)):null;const s=spk(id);
  $("#nameH").textContent=fixing?"Who said this?":isNew?"Who is this?":"Change name";$("#reRow").style.display=fixing?"":"none";$("#nameL").textContent=fixing?"Or change this name":"Name";
- if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){if(S.mode=="auto"&&!voices[m]&&!entries.some(x=>x.spk==m))continue;const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}if(S.mode=="auto"&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="Someone else";a.onclick=()=>reassign(newPerson());rc.append(a)}}
+ if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){if(S.mode=="auto"&&!protos(m).length&&!entries.some(x=>x.spk==m))continue;const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}if(S.mode=="auto"&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="Someone else";a.onclick=()=>reassign(newPerson());rc.append(a)}}
  $("#nameIn").value=isNew?"":s.name;$("#nameIn").placeholder=s.name;const w=$("#swatches");w.replaceChildren();
  for(let i=0;i<6;i++){const b=document.createElement("button");b.className="sw";b.style.setProperty("--c",`var(--s${i})`);b.setAttribute("aria-label","Colour "+(i+1));b.setAttribute("aria-pressed",s.c==i);b.onclick=()=>{s.c=i;store.set("speakers",speakers);[...w.children].forEach((x,j)=>x.setAttribute("aria-pressed",j==i));renderAll();renderChips()};w.append(b)}
  open("#nameSheet",fixing?"#reChips button":"#nameIn")}
-function reassign(id){if(fixing&&fixing.spk!=id){const old=fixing.spk;fixing.spk=id;for(const e of embs[fixing.id]||[])learn(id,e);store.set("entries",entries);
-  if(!entries.some(x=>x.spk==old)&&speakers[old]&&/^Person \d+$/.test(speakers[old].name)&&manual.length>1){manual=manual.filter(m=>m!=old);delete voices[old];delete speakers[old];store.set("manual",manual);store.set("voices6",voices);store.set("speakers",speakers);if(cur==old){cur=id;store.set("cur",cur)}}}
+function reassign(id){if(fixing&&fixing.spk!=id){const old=fixing.spk;fixing.spk=id;for(const e of embs[fixing.id]||[])learn(id,e,true);store.set("entries",entries);
+  if(!entries.some(x=>x.spk==old)&&speakers[old]&&/^Person \d+$/.test(speakers[old].name)&&manual.length>1){manual=manual.filter(m=>m!=old);delete voices[old];delete speakers[old];store.set("manual",manual);store.set("voices7",voices);store.set("speakers",speakers);if(cur==old){cur=id;store.set("cur",cur)}}}
  close($("#nameSheet"));renderAll();renderChips()}
 log.addEventListener("click",e=>{const w=e.target.closest(".who");if(w&&w.dataset.e&&!w.closest(".interim"))person(w.dataset.id,w.dataset.e)});
 const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).name=v;store.set("speakers",speakers)}$("#nameIn").blur();close($("#nameSheet"));renderAll();renderChips()};
