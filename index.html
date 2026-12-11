@@ -110,7 +110,7 @@ a{color:var(--s0)}
    <small id="modeHelp"></small>
   </div>
   <div class="row" id="sensRow"><p class="l">How quickly to add a new person</p>
-   <div class="seg" id="sens"><button data-v="0.62">Slowly</button><button data-v="0.72">Normal</button><button data-v="0.82">Quickly</button></div>
+   <div class="seg" id="sens"><button data-v="0.72">Slowly</button><button data-v="0.8">Normal</button><button data-v="0.86">Quickly</button></div>
    <small>Choose Slowly if one person keeps being split in two. Choose Quickly if two people keep being joined together.</small>
    <div class="acts" style="margin-top:10px"><button id="forget">Forget learned voices</button></div>
   </div>
@@ -151,7 +151,7 @@ const LANGS=[["English (UK)","en-GB"],["English (US)","en-US"],["English (Austra
 const LOOKS=["auto","dark","light","yellow"], LOOKNAME={auto:"Colours",dark:"Dark",light:"Light",yellow:"Yellow"};
 const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v,(key,val)=>key=="f"?undefined:val))}catch(e){}}};
 const canSmart=!!(window.Worker&&window.WebAssembly&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices&&location.protocol!="file:");
-const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang","en-GB"),times:store.get("times",0),mode:store.get("mode3",canSmart?"smart":"simple"),sens:store.get("sens3",0.72)};
+const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang","en-GB"),times:store.get("times",0),mode:store.get("mode3",canSmart?"smart":"simple"),sens:store.get("sens4",0.8)};
 let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), voices=store.get("voices",{}), seq=store.get("seq",1);
 let running=false, engine=null, wake=null, interimEl=null, teach=null;
 const log=$("#log"), emptyEl=$("#empty");
@@ -284,7 +284,7 @@ $("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
 $("#look").onclick=()=>{S.look=LOOKS[(LOOKS.indexOf(S.look)+1)%LOOKS.length];save("look");apply()};
 const seg=(g,k,num,key)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;if(k=="mode"&&running)stop();S[k]=num?+b.dataset.v:b.dataset.v;save(k,key);apply();
  if(k=="times")renderAll();if(k=="mode"&&S.mode=="smart"&&canSmart)loadModels()};
-seg("#font","font");seg("#times","times",1);seg("#mode","mode",0,"mode3");seg("#sens","sens",1,"sens3");
+seg("#font","font");seg("#times","times",1);seg("#mode","mode",0,"mode3");seg("#sens","sens",1,"sens4");
 $("#forget").onclick=()=>{voices={};store.set("voices",voices);act("Learned voices forgotten. Names are kept.")};
 function plain(){return entries.map(e=>`${S.times?fmt(e.t0||e.t)+" ":""}${spk(e.spk).name}: ${e.text}`).join("\n\n")}
 const act=t=>{$("#actMsg").textContent=t;setTimeout(()=>$("#actMsg").textContent="",5000)};
