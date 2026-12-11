@@ -21,7 +21,7 @@
    COLOUR and TYPE: pure black/white or yellow-on-black; six speaker colours tuned for each ground; Atkinson Hyperlegible.
    LAYOUT: slim top bar, transcript fills the middle, big name buttons and one huge Start button at the bottom. */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--soft:light-dark(#555,#bbb);--line:light-dark(#d6d6d6,#333);--panel:light-dark(#f2f2f2,#161616);--go:light-dark(#0a6b2e,#38d26f);--stop:light-dark(#b00020,#ff5c6c);--fs:44px;--font:"Atkinson Hyperlegible",system-ui,-apple-system,sans-serif;
---s0:light-dark(#0a4fb8,#8cc0ff);--s1:light-dark(#a33a00,#ffb27a);--s2:light-dark(#0b6b2f,#7ee0a0);--s3:light-dark(#6b2fb3,#d6b0ff);--s4:light-dark(#00686b,#6fe3e6);--s5:light-dark(#a4135b,#ff9ccc)}
+--s0:light-dark(#0a4fb8,#8cc0ff);--s1:light-dark(#a33a00,#ffb27a);--s2:light-dark(#0b6b2f,#7ee0a0);--s3:light-dark(#6b2fb3,#d6b0ff);--s4:light-dark(#00686b,#6fe3e6);--s5:light-dark(#a4135b,#ff9ccc);--sx:var(--soft)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 :root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}
 :root[data-look=yellow]{color-scheme:dark;--bg:#000;--ink:#ffe600;--soft:#e6d36a;--line:#4a4300;--panel:#141200}
@@ -34,8 +34,10 @@ button{min-height:52px;min-width:52px;border-radius:14px;border:2px solid var(--
 button:focus-visible,input:focus-visible,select:focus-visible,.who:focus-visible{outline:4px solid var(--s0);outline-offset:2px}
 header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:2px solid var(--line);flex-wrap:wrap}
 #status{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin-inline-end:auto}
-#dot{width:16px;height:16px;border-radius:50%;background:var(--soft)}
-body.on #dot{background:var(--go);animation:pulse 1.6s infinite}
+#dot{width:20px;height:20px;border-radius:50%;background:var(--soft)}
+body.on #dot{background:var(--go);opacity:.45;transition:transform .15s,opacity .15s}
+/* Listening light: brightens and grows while it hears someone talking */
+body.on #dot.heard{opacity:1;transform:scale(1.5)}
 @keyframes pulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){body.on #dot{animation:none}}
 main{flex:1;overflow-y:auto;padding:18px max(4vw,16px) 40px;font-size:var(--fs);line-height:1.28;-webkit-overflow-scrolling:touch;position:relative}
@@ -46,18 +48,18 @@ main{flex:1;overflow-y:auto;padding:18px max(4vw,16px) 40px;font-size:var(--fs);
 .interim{color:var(--soft)}
 #empty{font-size:max(22px,.55em);color:var(--soft);max-width:22em}
 #empty b{color:var(--ink)}
-#latest{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:150px;display:none;background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:0 4px 18px #0006}
+#latest{position:fixed;left:50%;transform:translateX(-50%);bottom:150px;display:none;min-height:64px;font-size:22px;padding:0 26px;background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:0 4px 18px #0006;z-index:3}
 footer{border-top:2px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 #chips{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #chips .hint{flex:1 0 100%;font-size:17px;color:var(--soft)}
 #chips button{min-height:60px;font-size:22px;padding:0 20px}
 #chips .add{border-style:dashed}
-.gorow{display:flex;gap:10px}#newc{flex:none;min-height:76px;font-size:19px;line-height:1.15;max-width:38%}
+.gorow{display:flex;gap:10px}#newc{flex:none;min-height:76px;font-size:20px;line-height:1.15;max-width:38%;min-width:120px}
 .big{flex:1;min-height:64px;font-size:22px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #nameIn{font-size:24px;min-height:60px}
 #prep{display:none;font-size:18px;color:var(--soft)}#prep.show{display:block}
 #bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:6px}#bar i{display:block;height:100%;width:0;background:var(--go);transition:width .3s}
-#level{height:8px;border-radius:5px;background:var(--line);overflow:hidden;display:none}body.on.auto #level{display:block}#level i{display:block;height:100%;width:0;background:var(--go)}
+#level{height:8px;border-radius:5px;background:var(--line);overflow:hidden;display:none}#level i{display:block;height:100%;width:0;background:var(--go)}
 body.auto #emptyTap,body:not(.auto) #emptyAuto{display:none}
 #resume{min-height:76px;font-size:22px;background:#ffe600;color:#000;border-color:#000;border-width:3px}
 body.paused #dot{background:#e0a800;animation:none}
@@ -107,6 +109,11 @@ body:not(.auto) .autoOnly{display:none}
 /* No names: one plain stream of words, like a simple captions app */
 body.plain #chips,body.plain #now.show,body.plain .who{display:none}
 body.plain .blk{border:0;padding:0}
+/* Slim bottom bar: when names are automatic (or off) only Start/Stop and Clear are shown, so the words get the screen */
+body.auto #chips,body.auto #level,body.plain #chips{display:none}
+body.auto footer,body.plain footer{padding:8px 12px;gap:8px}
+body.auto #go,body.plain #go,body.auto #newc,body.plain #newc{min-height:60px}
+body.auto #go,body.plain #go{font-size:24px}
 .sw[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:3px}
 </style>
 </head>
@@ -122,14 +129,14 @@ body.plain .blk{border:0;padding:0}
 <main id="log" aria-live="polite" aria-label="Conversation">
   <div id="empty"><b>Tap Start to begin.</b><span id="emptyAuto"><br><button class="vsetup">Record voices</button></span><span id="emptyTap"></span><br><button class="namesToggle"></button></div>
 </main>
-<button id="latest">↓ Newest words</button>
+<button id="latest">↓ Back to latest</button>
 <footer>
   <div id="msg" role="alert"></div>
   <div id="prep"><span id="preptxt"></span><div id="bar"><i></i></div></div>
   <div id="level" aria-hidden="true"><i></i></div>
   <button id="resume" style="display:none">Listening paused. Tap here to carry on</button>
   <div id="chips" aria-label="Who is talking"></div>
-  <div class="gorow"><button id="go">Start</button><button id="newc">New<br>conversation</button></div>
+  <div class="gorow"><button id="go">Start</button><button id="newc">Clear</button></div>
 </footer>
 
 <div class="sheet" id="set" role="dialog" aria-modal="true" aria-labelledby="setH">
@@ -165,7 +172,7 @@ body.plain .blk{border:0;padding:0}
 <div class="sheet" id="vSheet" role="dialog" aria-modal="true" aria-labelledby="vH">
  <div class="card">
   <h2 id="vH">Record voices <button data-close>Done</button></h2>
-  <p style="font-size:19px;margin:0 0 14px">For the people who are usually here. Tap a name, then that person talks normally for about 15 seconds while everyone else stays quiet. Then do the next person. Tap a name again to record it again.</p>
+  <p style="font-size:19px;margin:0 0 14px">For the people who are usually here. Tap a name, then that person talks normally for about 30 seconds while everyone else stays quiet. Then do the next person. Tap a name again to record it again.</p>
   <div id="vList"></div>
   <p id="vStat" aria-live="polite"></p>
   <div id="vBar"><i></i></div>
@@ -199,7 +206,8 @@ if(!Array.isArray(manual)||!manual.length)manual=["m0"];if(!manual.includes(cur)
 let running=false, engine=null, wake=null, interimEl=null;
 const log=$("#log"), emptyEl=$("#empty");
 
-function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+((parseInt(id.slice(1))||0)+1),c};store.set("speakers",speakers)}return speakers[id]}
+const UNSURE={name:"Not sure who",c:"x"};
+function spk(id){if(id=="u")return UNSURE;if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+((parseInt(id.slice(1))||0)+1),c};store.set("speakers",speakers)}return speakers[id]}
 function apply(){document.body.classList.toggle("auto",S.mode=="auto");document.body.classList.toggle("plain",S.mode=="plain");emptyEl.querySelector(".namesToggle").textContent=S.mode=="plain"?"Turn names on":"Turn names off";$("#langRow").style.display=S.mode=="auto"?"none":"";
  $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 75 MB (use Wi-Fi); after that it starts in a few seconds.":S.mode=="plain"?"One stream of words with no names, like a simple captions app. Works in other languages, nothing to download.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
  root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
@@ -218,15 +226,15 @@ function renderAll(){log.replaceChildren();interimEl=null;if(!entries.length){lo
  for(const e of entries)log.append(blk(e));mark();showNow();stick(true)}
 function mark(){log.querySelectorAll(".blk.newest").forEach(x=>x.classList.remove("newest"));const b=[...log.querySelectorAll(".blk:not(.interim)")].pop();b&&b.classList.add("newest")}
 let nowId=null;
-function showNow(){const el=$("#now"),id=S.mode=="auto"&&!entries.length?null:cur;el.classList.toggle("show",!!id);if(!id)return;const s=spk(id);el.style.setProperty("--c",`var(--s${s.c})`);$("#nowName").textContent=s.name;
+function showNow(){const el=$("#now"),last=entries[entries.length-1],id=S.mode=="auto"?(last&&last.spk!="u"?last.spk:null):cur;el.classList.toggle("show",!!id);if(!id)return;const s=spk(id);el.style.setProperty("--c",`var(--s${s.c})`);$("#nowName").textContent=s.name;
  if(id!=nowId){nowId=id;el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}}
 let follow=true;
 function nearBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<120}
-function stick(force){if(force||follow){log.scrollTop=log.scrollHeight;$("#latest").style.display="none"}else $("#latest").style.display="block"}
-log.addEventListener("scroll",()=>{follow=nearBottom();if(follow)$("#latest").style.display="none"});
+function stick(force){if(force||follow){log.scrollTop=log.scrollHeight;$("#latest").style.display="none"}else{const l=$("#latest");l.style.bottom=($("footer").offsetHeight+14)+"px";l.style.display="block"}}
+log.addEventListener("scroll",()=>{follow=nearBottom();if(follow)$("#latest").style.display="none";else if(entries.length)stick()});
 $("#latest").onclick=()=>{follow=true;stick(true)};
 function add(id,text){text=(text||"").trim();if(!text)return;const now=Date.now(),last=entries[entries.length-1];emptyEl.remove();
- let rid;if(last&&last.spk==id&&now-last.t<(S.mode=="plain"?4000:20000)&&!last.sample){last.text+=" "+text;last.t=now;rid=last.id;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
+ let rid;if(last&&last.spk==id&&id!="u"&&now-last.t<(S.mode=="plain"?4000:20000)&&!last.sample){last.text+=" "+text;last.t=now;rid=last.id;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
  else{const e={id:seq++,spk:id,text,t:now,t0:now};rid=e.id;store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
  store.set("entries",entries);mark();showNow();stick();return rid}
 function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
@@ -256,7 +264,7 @@ function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
   r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;pending="";lastRes=null;cm={};active=false;
   r.onstart=()=>{if(my!==gen)return;active=true;resumeUI(false)};
   r.onaudiostart=r.onstart;
-  r.onresult=ev=>{if(my!==gen)return;active=true;resumeUI(false);fails=0;lastRes=ev.results;let tmp="";
+  r.onresult=ev=>{if(my!==gen)return;heard1();active=true;resumeUI(false);fails=0;lastRes=ev.results;let tmp="";
    for(let i=ev.resultIndex;i<ev.results.length;i++){const t=text(i);if(ev.results[i].isFinal){add(cur,t);cm[i]=ev.results[i][0].transcript.length}else tmp+=t}
    pending=tmp;interim(tmp.trim())};
   r.onerror=ev=>{if(my!==gen)return;if(ev.error=="not-allowed"||ev.error=="service-not-allowed"){stopped=true;fail("Safari needs permission to use the microphone and speech recognition. Tap Start again and choose Allow. If no question appears: open the Settings app → Apps → Safari → Microphone → Allow.")}else if(ev.error!="no-speech"&&ev.error!="aborted")fails++};
@@ -295,11 +303,17 @@ function learn(id,e,force){if(!e)return;const v=voices[id]||(voices[id]={p:[]});
  if(bi>=0&&bs>=MATCH&&!force){const q=v.p[bi],k=Math.min(q.n,30);let n=0;const c=q.c.map((x,i)=>{const y=(x*k+e[i])/(k+1);n+=y*y;return y});n=Math.sqrt(n)||1;q.c=c.map(x=>x/n);q.n++}
  else{if(v.p.length>=5)v.p.sort((a,b)=>b.n-a.n).pop();v.p.push({c:Array.from(e),n:1})}
  store.set("voices7",voices)}
-function match(e,secs){let best=null,bs=-1;for(const id of manual)for(const q of protos(id)){const s=dot(e,q.c);if(s>bs){bs=s;best=id}}
- if(best&&bs>=MATCH)return{id:best,learn:bs>=SURE&&bs<0.95};/* only learn when sure, so one mistake can't creep into a voice */
- if(secs<1.5)return{id:best&&bs>=MATCH-0.15?best:cur,learn:false};
+/* Wrong names confuse more than no name, so when it isn't sure it says "Not sure who" (tap to fix). */
+function match(e,secs){const per={};for(const id of manual)for(const q of protos(id)){const s=dot(e,q.c);if(!(id in per)||s>per[id])per[id]=s}
+ const rank=Object.entries(per).sort((a,b)=>b[1]-a[1]),best=rank.length?rank[0][0]:null,bs=rank.length?rank[0][1]:-1;
+ const clear=rank.length<2||bs-rank[1][1]>=0.08;/* two people both match about as well: don't pick one */
+ if(best&&bs>=MATCH&&clear)return{id:best,learn:bs>=SURE&&bs<0.95};/* only learn when sure, so one mistake can't creep into a voice */
+ if(secs<1.5)return{id:best&&bs>=MATCH-0.1&&clear?best:"u",learn:false};/* too short to tell a new person */
+ if(best&&bs>=0.35)return{id:"u",learn:false};/* sounds a bit like someone known: don't guess */
+ /* New "Person N"s only when nobody has recorded their voice, only for a clearly new voice in a longer phrase, and at most 4 people */
+ if(manual.some(id=>named(id)&&protos(id).length)||secs<2.5)return{id:"u",learn:false};
  const fresh=manual.find(id=>!named(id)&&!protos(id).length&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};/* a named person is only ever matched by their own voice */
- if(manual.length<6)return{id:newPerson(),learn:true};return{id:best||cur,learn:false}}
+ if(manual.filter(id=>protos(id).length||entries.some(x=>x.spk==id)).length<4)return{id:newPerson(),learn:true};return{id:"u",learn:false}}
 function forgetUnnamed(){/* people never named are dropped at a new conversation, so visitors don't pile up */
  manual=manual.filter(id=>{const s=speakers[id];const keep=!s||!/^Person \d+$/.test(s.name)||entries.some(x=>x.spk==id);if(!keep){delete voices[id];delete speakers[id]}return keep});
  if(!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];store.set("manual",manual);store.set("voices7",voices);store.set("speakers",speakers);store.set("cur",cur)}
@@ -326,7 +340,7 @@ function autoEngine(){const AC=window.AudioContext||window.webkitAudioContext;le
  capture();
  return{
   onResult(m){if(closed)return;
-   if(m.type=="level"){$("#level i").style.width=Math.round(m.p*100)+"%";return}
+   if(m.type=="level"){if(m.p>0.5)heard1();return}
    if(teaching){if(m.type=="final")heard(m);return}
    if(m.type=="speech"){waiting++;interim("…");return}
    if(m.type=="interim"){if(m.text)interim(m.text);return}
@@ -334,8 +348,8 @@ function autoEngine(){const AC=window.AudioContext||window.webkitAudioContext;le
    if(m.type=="behind"){msg("This device is struggling to keep up, so some words may be missed.");return}
    if(m.type!="final")return;
    const t=(m.text||"").trim();if(!t||/^[\W_]*$/.test(t))return;
-   const r=m.emb?match(m.emb,m.secs):{id:cur,learn:false};if(r.learn)learn(r.id,m.emb);
-   if(r.id!=cur){cur=r.id;store.set("cur",cur);renderChips()}const eid=add(r.id,t);if(eid&&m.emb)(embs[eid]=embs[eid]||[]).push(m.emb)},
+   const r=m.emb?match(m.emb,m.secs):{id:"u",learn:false};if(r.learn)learn(r.id,m.emb);
+   if(r.id!=cur&&r.id!="u"){cur=r.id;store.set("cur",cur);renderChips()}const eid=add(r.id,t);if(eid&&m.emb)(embs[eid]=embs[eid]||[]).push(m.emb)},
   stop(){closed=true;worker&&worker.postMessage({type:"reset"});try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}try{ac.close()}catch(e){}},
   switched(){},clear(){interim("")},hold(){},
   resume(){const tr=stream&&stream.getAudioTracks()[0];if(!stream||!tr||tr.readyState=="ended"){try{proc&&proc.disconnect();src&&src.disconnect()}catch(e){}capture()}else{ac.resume&&ac.resume()}resumeUI(false)},
@@ -345,6 +359,7 @@ let resumeOn=false;
 function resumeUI(on){resumeOn=on;$("#resume").style.display=on?"":"none";if(running)status(on?"Paused":"Listening");document.body.classList.toggle("paused",on)}
 
 function status(t){$("#stxt").textContent=t}
+let heardT=null;function heard1(){const d=$("#dot");d.classList.add("heard");clearTimeout(heardT);heardT=setTimeout(()=>d.classList.remove("heard"),450)}
 function msg(t){const m=$("#msg");m.textContent=t||"";m.classList.toggle("show",!!t)}
 async function keepAwake(){try{if(navigator.wakeLock&&running)wake=await navigator.wakeLock.request("screen")}catch(e){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible"){keepAwake();setTimeout(()=>{if(running&&engine&&!engine.active&&!engine.held)resumeUI(true)},1500)}});
@@ -357,8 +372,8 @@ function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.
 function stop(){running=false;resumeUI(false);if(engine){const e=engine;engine=null;e.stop()}interim("");document.body.classList.remove("on");$("#go").textContent="Start";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
 $("#go").onclick=()=>running?stop():start();
 let newArm=0,newT=null;$("#newc").onclick=()=>{const b=$("#newc");if(!entries.length&&!interimEl)return;
- if(Date.now()-newArm>4000){newArm=Date.now();b.innerHTML="Tap again<br>to clear";clearTimeout(newT);newT=setTimeout(()=>{b.innerHTML="New<br>conversation"},4000);return}
- newArm=0;clearTimeout(newT);b.innerHTML="New<br>conversation";if(engine)engine.clear();entries=[];for(const k in embs)delete embs[k];store.set("entries",entries);forgetUnnamed();interim("");renderAll();renderChips();msg("")};
+ if(Date.now()-newArm>4000){newArm=Date.now();b.innerHTML="Tap again to clear";clearTimeout(newT);newT=setTimeout(()=>{b.innerHTML="Clear"},4000);return}
+ newArm=0;clearTimeout(newT);b.innerHTML="Clear";if(engine)engine.clear();entries=[];for(const k in embs)delete embs[k];store.set("entries",entries);forgetUnnamed();interim("");renderAll();renderChips();msg("")};
 
 /* Settings */
 let lastFocus=null;
@@ -393,6 +408,7 @@ let naming=null,fixing=null;
 function person(id,eid,isNew){naming=id;fixing=eid?entries.find(e=>String(e.id)==String(eid)):null;const s=spk(id);
  $("#nameH").textContent=fixing?"Who said this?":isNew?"Who is this?":"Change name";$("#reRow").style.display=fixing?"":"none";$("#nameL").textContent=fixing?"Or change this name":"Name";
  if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){if(S.mode=="auto"&&!protos(m).length&&!entries.some(x=>x.spk==m))continue;const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}if(S.mode=="auto"&&manual.length<6){const a=document.createElement("button");a.className="add";a.textContent="Someone else";a.onclick=()=>reassign(newPerson());rc.append(a)}}
+ for(const el of [$("#nameL"),$("#nameIn"),$("#swatches")])el.style.display=id=="u"?"none":"";
  $("#nameIn").value=isNew?"":s.name;$("#nameIn").placeholder=s.name;const w=$("#swatches");w.replaceChildren();
  for(let i=0;i<6;i++){const b=document.createElement("button");b.className="sw";b.style.setProperty("--c",`var(--s${i})`);b.setAttribute("aria-label","Colour "+(i+1));b.setAttribute("aria-pressed",s.c==i);b.onclick=()=>{s.c=i;store.set("speakers",speakers);[...w.children].forEach((x,j)=>x.setAttribute("aria-pressed",j==i));renderAll();renderChips()};w.append(b)}
  open("#nameSheet",fixing?"#reChips button":"#nameIn")}
@@ -400,11 +416,11 @@ function reassign(id){if(fixing&&fixing.spk!=id){const old=fixing.spk;fixing.spk
   if(!entries.some(x=>x.spk==old)&&speakers[old]&&/^Person \d+$/.test(speakers[old].name)&&manual.length>1){manual=manual.filter(m=>m!=old);delete voices[old];delete speakers[old];store.set("manual",manual);store.set("voices7",voices);store.set("speakers",speakers);if(cur==old){cur=id;store.set("cur",cur)}}}
  close($("#nameSheet"));renderAll();renderChips()}
 log.addEventListener("click",e=>{const w=e.target.closest(".who");if(w&&w.dataset.e&&!w.closest(".interim"))person(w.dataset.id,w.dataset.e)});
-const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).name=v;store.set("speakers",speakers)}$("#nameIn").blur();close($("#nameSheet"));renderAll();renderChips()};
+const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&naming!="u"&&v){spk(naming).name=v;store.set("speakers",speakers)}$("#nameIn").blur();close($("#nameSheet"));renderAll();renderChips()};
 $("#nameOk").onclick=nameOk;
-/* Voice setup (optional): each regular person talks for about 15 seconds while their name is selected,
+/* Voice setup (optional): each regular person talks for about 30 seconds while their name is selected,
    so they are recognised and named from the very first thing they say. Nothing said here is shown or kept. */
-const TEACH=15;let teaching=null,teachSecs=0,teachFirst=false,setupStarted=false;
+const TEACH=30;let teaching=null,teachSecs=0,teachFirst=false,setupStarted=false;
 const named=id=>speakers[id]&&!/^Person \d+$/.test(speakers[id].name);
 function vRender(){const L=$("#vList");L.replaceChildren();
  for(const id of manual){if(!named(id))continue;const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.setAttribute("aria-pressed",id==teaching);

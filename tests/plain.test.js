@@ -30,6 +30,15 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  check(await p.locator('#now').isHidden(),'5 no "talking" bar');
  await W(4200);await say('a new paragraph after a pause',true);await W(100);
  check((await txt())=='hello everyone how are you all today | a new paragraph after a pause','6 a pause starts a new paragraph: '+await txt());
+ await say('one more line',true);check(await p.evaluate(()=>document.getElementById('dot').classList.contains('heard')),'6b the listening light lights up when it hears words');
+ await W(600);check(!(await p.evaluate(()=>document.getElementById('dot').classList.contains('heard'))),'6c and dims again when quiet');
+ for(let i=0;i<14;i++){await say('line number '+i+' of a long chat that keeps going',true);await W(30)}
+ await p.evaluate(()=>{const l=document.getElementById('log');l.scrollTop=0;l.dispatchEvent(new Event('scroll'))});await W(150);
+ await say('words while she reads back',true);await W(150);
+ check(await p.locator('#latest').isVisible()&&(await p.evaluate(()=>document.getElementById('log').scrollTop))<50,'6d scrolling up to reread stays put and shows "Back to latest"');
+ await p.screenshot({path:`/tmp/plain-${tag}-scroll.png`});
+ await p.tap('#latest');await W(150);
+ check(!(await p.locator('#latest').isVisible())&&(await p.evaluate(()=>{const l=document.getElementById('log');return l.scrollHeight-l.scrollTop-l.clientHeight<5})),'6e "Back to latest" goes back down to the newest words');
  await p.screenshot({path:`/tmp/plain-${tag}.png`});
  await p.tap('#go');await W(100);await p.reload();await W(200);
  check(await p.evaluate(()=>document.body.classList.contains('plain')),'7 the choice is remembered next time');

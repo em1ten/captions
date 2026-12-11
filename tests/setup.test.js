@@ -21,12 +21,12 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  check((await p.locator('#stxt').textContent())=='Listening','3 adding a name starts listening by itself');
  check((await p.locator('#vStat').innerText()).includes('Mum, please talk now'),'4 it asks Mum to talk: '+await p.locator('#vStat').innerText());
  await p.screenshot({path:`/tmp/setup-${tag}-1.png`});
- await say('Hello this is me talking',V(1),5);check((await p.locator('#vStat').innerText()).includes('Keep talking, Mum'),'5 it encourages her to keep going');
- await say('more talking',V(1,3),5);await say('and a bit more',V(1),6);
- check((await p.locator('#vStat').innerText()).includes("Done: Mum's voice is saved"),'6 after about 15 seconds it says Mum is saved');
+ await say('Hello this is me talking',V(1),10);check((await p.locator('#vStat').innerText()).includes('Keep talking, Mum'),'5 it encourages her to keep going');
+ await say('more talking',V(1,3),10);await say('and a bit more',V(1),11);
+ check((await p.locator('#vStat').innerText()).includes("Done: Mum's voice is saved"),'6 after about 30 seconds it says Mum is saved');
  check((await p.locator('#vList').innerText()).includes('Saved ✓'),'7 the list shows a tick next to Mum');
  await p.fill('#vName','Dad');await p.press('#vName','Enter');await W(150);
- await say('Dad here',V(2),8);await say('still Dad',V(2),8);
+ await say('Dad here',V(2),16);await say('still Dad',V(2),16);
  check((await p.locator('#vList').innerText()).match(/Saved ✓/g)?.length==2,'8 Dad is saved too');
  await p.screenshot({path:`/tmp/setup-${tag}-2.png`});
  await p.tap('#vSheet [data-close]');await W(200);
@@ -45,7 +45,7 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  await p.tap('#openSet');await W(100);check(await p.locator('#set .vsetup').isVisible(),'19 Settings has "Record voices"');
  await p.tap('#set .vsetup');await W(150);await p.tap('#vList button:has-text("Mum")');await W(100);
  check((await p.locator('#stxt').textContent())=='Listening','20 re-doing a voice while listening keeps listening');
- await say('new Mum voice',V(5),16);await p.tap('#vSheet [data-close]');await W(150);
+ await say('new Mum voice',V(5),31);await p.tap('#vSheet [data-close]');await W(150);
  check((await p.locator('#stxt').textContent())=='Listening'&&!(await txt()).includes('new Mum voice'),'21 closing setup carries on listening; setup words not shown');
  await say('Mum again',V(5));check(/Mum \| [^|]*Mum again$/.test(await txt()),'22 the re-done voice is recognised');
  await p.tap('#go');await W(100);await p.reload();await W(250);
@@ -56,7 +56,7 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  check((await p.locator('#vList').innerText()).includes('tap to redo'),'26 recorded people say "tap to redo"');
  await p.fill('#vName','Gran');await p.tap('#vAddBtn');await W(150);await p.tap('#vSheet [data-close]');await W(150);
  await p.tap('#go');await W(200);await say('I am a visitor nobody recorded',V(8),3);
- check(/Person \d+ \| I am a visitor nobody recorded$/.test(await txt()),'27 an unrecorded voice is not given a named person (Gran) who has not recorded yet: '+await txt());
+ check(/Not sure who \| I am a visitor nobody recorded$/.test(await txt()),'27 an unrecorded voice gets no name: not Gran (who has not recorded yet), and no new Person N: '+await txt());
  await p.tap('#openSet');await W(100);await p.tap('#set .vsetup');await W(150);
  await p.tap('#vSheet .forgetAll');await W(100);check((await p.locator('#vSheet .forgetAll').innerText()).includes('Tap again'),'28 Forget all voices asks for a second tap');
  await W(4200);check((await p.locator('#vSheet .forgetAll').innerText())=='Forget all voices'&&(await p.locator('#vList').innerText()).includes('Mum'),'29 a single tap forgets nothing');
