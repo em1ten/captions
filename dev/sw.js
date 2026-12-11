@@ -3,7 +3,7 @@
 // The speech library from the CDN and the letters font: saved the first time, then used from the device.
 // The voice models themselves are saved by the speech library in its own store, so they are not copied here.
 const APP = "cmchat-app-v1", LIB = "cmchat-lib-v1";
-const SHELL = ["./", "index.html", "manifest.json", "icon-192.png", "apple-touch-icon.png", "worker.js?v=9"];
+const SHELL = ["./", "index.html", "manifest.json", "icon-192.png", "apple-touch-icon.png", "worker.js?v=10"];
 let offlineTest = false; // set only by a test, to prove everything works with the network cut off
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(APP).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting())); });

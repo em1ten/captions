@@ -45,19 +45,24 @@ async function speechProb(frame) {
 }
 
 async function words(audio) {
-  // about 10 word-pieces a second leaves room for fast talkers (6 cut them short)
-  const out = await asr(audio, { max_new_tokens: Math.ceil(audio.length / SR * 10) + 10 });
+  // a cap on word-pieces per second stops runaway repeats; 7 a second is plenty even for fast talkers
+  const out = await asr(audio, { max_new_tokens: Math.ceil(audio.length / SR * 7) + 6 });
   return tidy(out && out.text || "");
 }
 
-// The model sometimes gets stuck repeating itself ("M. M. M. M."): keep at most two in a row.
+// The model sometimes gets stuck repeating itself ("M. M. M. M.", or a whole clause again and again).
+// A phrase of 3+ words said twice in a row is kept once; a word or two ("yes yes") at most twice.
 function tidy(t) {
   t = t.replace(/\s*,(\s*,)+/g, ",").replace(/\s+/g, " ").trim();
-  for (let n = 1; n <= 4; n++) {
-    const re = new RegExp("((?:\\S+\\s+){" + (n - 1) + "}\\S+?)([,.]?)(?:\\s+\\1\\2?){2,}", "gi");
-    t = t.replace(re, "$1$2 $1$2");
+  const w = t.split(" "), k = x => x.toLowerCase().replace(/[^a-z0-9']/g, "");
+  const same = (i, j, n) => { for (let m = 0; m < n; m++) if (k(w[i + m]) !== k(w[j + m])) return false; return true; };
+  for (let n = 12; n >= 1; n--) {
+    for (let i = 0; i + 2 * n <= w.length; i++) {
+      const keep = n >= 3 ? 1 : 2;
+      while (i + (keep + 1) * n <= w.length && (keep === 1 || same(i, i + n, n)) && same(i + (keep - 1) * n, i + keep * n, n)) w.splice(i + keep * n, n);
+    }
   }
-  return t;
+  return w.join(" ");
 }
 
 async function voice(audio) {

@@ -276,7 +276,7 @@ let worker=null,modelState="idle",voices=store.get("voices7",{});const embs={};
 const MATCH=0.5;
 function prep(t,p){const el=$("#prep");if(!t){el.classList.remove("show");return}el.classList.add("show");$("#preptxt").textContent=t;$("#bar").style.display=p==null?"none":"";$("#bar i").style.width=Math.round((p||0)*100)+"%"}
 function loadModels(){if(worker||!canAuto)return;modelState="loading";prep("Getting ready (first time only)…",0);
- try{worker=new Worker(window.__workerURL||"worker.js?v=9",{type:"module"})}catch(e){modelState="failed";prep("");return}
+ try{worker=new Worker(window.__workerURL||"worker.js?v=10",{type:"module"})}catch(e){modelState="failed";prep("");return}
  worker.onmessage=({data:m})=>{
   if(m.type=="progress"){if(modelState=="loading"&&m.total>1e6)prep(`Getting ready (first time only): ${Math.round(m.loaded/1e6)} of ${Math.round(m.total/1e6)} MB`,m.loaded/m.total)}
   else if(m.type=="ready"){modelState="ready";prep("");if(running)status(resumeOn?"Paused":"Listening");vStatus()}
