@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Words bench</title></head>
+<body style="font:15px system-ui;padding:16px"><h1>Words bench</h1><pre id="out"></pre>
+<script type="module">
+// Word accuracy of Moonshine variants on real recordings, at normal speed and sped up (faster talkers).
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+env.allowLocalModels=false;
+const out=document.getElementById("out"),log=t=>{out.textContent+=t+"\n";console.log(t)};
+window.ASR={done:false,res:[]};
+const q=new URLSearchParams(location.search);
+const ac=new AudioContext();
+async function to16k(buf){const ab=await ac.decodeAudioData(buf);const oc=new OfflineAudioContext(1,Math.ceil(ab.duration*16000),16000);const s=oc.createBufferSource();s.buffer=ab;s.connect(oc.destination);s.start();return (await oc.startRendering()).getChannelData(0)}
+function speed(a,f){if(f==1)return a;const o=new Float32Array(Math.floor(a.length/f));for(let i=0;i<o.length;i++){const x=i*f,k=Math.floor(x),t=x-k;o[i]=a[k]*(1-t)+(a[k+1]||0)*t}return o}
+const clips=[];
+for(const off of [20,320,620,920,1220,1520,1820,2120]){const j=await (await fetch(`https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=other&split=test&offset=${off}&length=4`)).json();
+ for(const r of j.rows){const a=await to16k(await (await fetch(r.row.audio[0].src)).arrayBuffer());if(a.length<16000*14&&a.length>16000*2)clips.push({text:r.row.text,a})}}
+log("clips "+clips.length+" (LibriSpeech test-other, 2-14 s)");
+const norm=t=>t.toLowerCase().replace(/[^a-z' ]/g," ").replace(/\s+/g," ").trim().split(" ").filter(Boolean);
+function wer(r,h){r=norm(r);h=norm(h);const d=Array.from({length:r.length+1},(_,i)=>[i]);for(let j=1;j<=h.length;j++)d[0][j]=j;
+ for(let i=1;i<=r.length;i++)for(let j=1;j<=h.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(r[i-1]==h[j-1]?0:1));return [d[r.length][h.length],r.length]}
+const variants=(q.get("v")||"q8:q8:6,q8:q8:10,q4:q8:10,fp32:q8:10,q4:q4:10").split(",");
+for(const v of variants){const [e,d,tps]=v.split(":");
+ let asr;try{asr=await pipeline("automatic-speech-recognition","onnx-community/moonshine-base-ONNX",{device:"wasm",dtype:{encoder_model:e,decoder_model_merged:d}})}catch(err){log(v+" failed: "+err.message);continue}
+ await asr(new Float32Array(16000),{max_new_tokens:3});
+ for(const sp of [1,1.3]){let E=0,N=0,ms=0,secs=0;const ex=[];
+  for(const c of clips){const a=speed(c.a,sp);const t0=performance.now();const o=await asr(a,{max_new_tokens:Math.ceil(a.length/16000*+tps)+(+tps)});ms+=performance.now()-t0;secs+=a.length/16000;
+   const [e2,n]=wer(c.text,o.text);E+=e2;N+=n;if(ex.length<2&&e2/n>0.2)ex.push(o.text.slice(0,90)+" || "+c.text.toLowerCase().slice(0,90))}
+  const r={v,speed:sp,wer:+(100*E/N).toFixed(1),rtf:+(ms/1000/secs).toFixed(3)};ASR.res.push(r);log(JSON.stringify(r));ex.forEach(x=>log("   e.g. "+x))}
+ await asr.dispose?.()}
+ASR.done=true;log("DONE");
+</script></body></html>
