@@ -72,7 +72,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--s0)}
 a{color:var(--s0)}
 .swatches{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 .sw{width:52px;background:var(--c);border-color:var(--c)}
-@media(max-width:440px){header{gap:6px;padding:8px 10px}header button{padding:0 10px;font-size:17px}#stxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+@media(max-width:440px){#go{font-size:22px}header{gap:6px;padding:8px 10px}header button{padding:0 10px;font-size:17px}#stxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 #reChips .chip{min-width:0}
 .sw[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:3px}
 </style>
@@ -99,7 +99,7 @@ a{color:var(--s0)}
   <div id="prep"><span id="preptxt">Getting ready…</span><div id="bar"><i></i></div></div>
   <div id="level" aria-hidden="true"><i></i></div>
   <div id="chips" aria-label="Who is talking"></div>
-  <button id="go">Start listening</button>
+  <div style="display:flex;gap:10px"><button id="go" style="flex:1">Start listening</button><button id="newc" style="flex:none;min-height:76px;font-size:20px;line-height:1.15;max-width:40%">New<br>conversation</button></div>
 </footer>
 
 <div class="sheet" id="set" role="dialog" aria-modal="true" aria-labelledby="setH">
@@ -269,6 +269,8 @@ function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.
  running=true;document.body.classList.add("on");$("#go").textContent="Stop";status(S.mode=="smart"&&modelState!="ready"?"Getting ready…":"Listening");keepAwake()}
 function stop(){running=false;if(engine){const e=engine;engine=null;e.stop()}interim("");teach=null;document.body.classList.remove("on");$("#go").textContent="Start listening";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
 $("#go").onclick=()=>running?stop():start();
+let newArm=0;$("#newc").onclick=e=>{const b=$("#newc");if(!entries.length){return}if(Date.now()-newArm>4000){newArm=Date.now();b.innerHTML="Tap again<br>to clear";setTimeout(()=>{if(Date.now()-newArm>=3900)b.innerHTML="New<br>conversation"},4000);return}
+ newArm=0;b.innerHTML="New<br>conversation";entries=[];store.set("entries",entries);interim("");renderAll();msg("")};
 
 /* Settings */
 function open(id){$(id).classList.add("open");const f=$(id).querySelector("button");f&&f.focus()}
