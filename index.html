@@ -153,7 +153,7 @@ body:not(.auto) .autoOnly{display:none}
    <small id="actMsg" aria-live="polite"></small>
   </div>
   <div class="row"><p class="l">People</p>
-   <div class="acts"><button class="vsetup autoOnly">Record voices</button><button id="resetPeople" class="danger">Forget everyone</button></div>
+   <div class="acts"><button class="vsetup autoOnly">Record voices</button><button class="danger forgetAll">Forget all voices</button></div>
    <small>Names and voices stay saved on this device, so people are recognised next time.</small>
   </div>
  </div>
@@ -162,12 +162,13 @@ body:not(.auto) .autoOnly{display:none}
 <div class="sheet" id="vSheet" role="dialog" aria-modal="true" aria-labelledby="vH">
  <div class="card">
   <h2 id="vH">Record voices <button data-close>Done</button></h2>
-  <p style="font-size:19px;margin:0 0 14px">For the people who are usually here. Tap a name, then that person talks normally for about 15 seconds while everyone else stays quiet. Then do the next person.</p>
+  <p style="font-size:19px;margin:0 0 14px">For the people who are usually here. Tap a name, then that person talks normally for about 15 seconds while everyone else stays quiet. Then do the next person. Tap a name again to record it again.</p>
   <div id="vList"></div>
   <p id="vStat" aria-live="polite"></p>
   <div id="vBar"><i></i></div>
   <label for="vName" style="display:block;font-weight:700;font-size:19px;margin:0 0 8px">Add someone</label>
   <div id="vAdd"><input id="vName" type="text" autocomplete="off" autocapitalize="words" maxlength="24" enterkeyhint="done" placeholder="Their name"><button id="vAddBtn">Add</button></div>
+  <div class="acts" style="margin-top:22px"><button class="danger forgetAll">Forget all voices</button></div>
  </div>
 </div>
 
@@ -273,7 +274,7 @@ function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecogniti
    each phrase into words and another makes a voiceprint, which is matched to the people heard before. */
 const canAuto=!!(window.Worker&&window.WebAssembly&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&location.protocol!="file:")||!!window.__forceAuto;
 let worker=null,modelState="idle",voices=store.get("voices7",{});const embs={};
-const MATCH=0.5;
+const MATCH=0.55, SURE=0.65;
 function prep(t,p){const el=$("#prep");if(!t){el.classList.remove("show");return}el.classList.add("show");$("#preptxt").textContent=t;$("#bar").style.display=p==null?"none":"";$("#bar i").style.width=Math.round((p||0)*100)+"%"}
 function loadModels(){if(worker||!canAuto)return;modelState="loading";prep("Getting ready (first time only)…",0);
  try{worker=new Worker(window.__workerURL||"worker.js?v=10",{type:"module"})}catch(e){modelState="failed";prep("");return}
@@ -292,9 +293,9 @@ function learn(id,e,force){if(!e)return;const v=voices[id]||(voices[id]={p:[]});
  else{if(v.p.length>=5)v.p.sort((a,b)=>b.n-a.n).pop();v.p.push({c:Array.from(e),n:1})}
  store.set("voices7",voices)}
 function match(e,secs){let best=null,bs=-1;for(const id of manual)for(const q of protos(id)){const s=dot(e,q.c);if(s>bs){bs=s;best=id}}
- if(best&&bs>=MATCH)return{id:best,learn:bs<0.95};
+ if(best&&bs>=MATCH)return{id:best,learn:bs>=SURE&&bs<0.95};/* only learn when sure, so one mistake can't creep into a voice */
  if(secs<1.5)return{id:best&&bs>=MATCH-0.15?best:cur,learn:false};
- const fresh=manual.find(id=>!protos(id).length&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};
+ const fresh=manual.find(id=>!named(id)&&!protos(id).length&&!entries.some(x=>x.spk==id));if(fresh)return{id:fresh,learn:true};/* a named person is only ever matched by their own voice */
  if(manual.length<6)return{id:newPerson(),learn:true};return{id:best||cur,learn:false}}
 function forgetUnnamed(){/* people never named are dropped at a new conversation, so visitors don't pile up */
  manual=manual.filter(id=>{const s=speakers[id];const keep=!s||!/^Person \d+$/.test(s.name)||entries.some(x=>x.spk==id);if(!keep){delete voices[id];delete speakers[id]}return keep});
@@ -378,8 +379,9 @@ $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(plain());ac
 $("#save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([plain()],{type:"text/plain"}));const d=new Date();a.download=`conversation-${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.txt`;document.body.append(a);a.click();a.remove();act("If nothing downloaded, use Copy text instead.")};
 $("#sample").onclick=()=>{const now=Date.now(),L=[["x0","Hello Mum, did you sleep all right last night?"],["x1","Not too bad, the rain woke me up around four."],["x2","Shall I put the kettle on? Tea for everyone?"],["x1","Yes please, milk and no sugar for me."],["x0","We were thinking of driving to the coast on Sunday if the weather holds."],["x2","The forecast says sunny, about seventeen degrees."]];
  entries=L.map(([s,t],i)=>({id:seq++,spk:s,text:t,t:now-(L.length-i)*60000,t0:now-(L.length-i)*60000,sample:1}));store.set("entries",entries);renderAll();close($("#set"))};
-let rpArm=0;$("#resetPeople").onclick=e=>{if(Date.now()-rpArm>4000){rpArm=Date.now();e.target.textContent="Tap again to remove";setTimeout(()=>e.target.textContent="Forget everyone",4000);return}
- rpArm=0;e.target.textContent="Forget everyone";manual=["m0"];cur="m0";voices={};speakers={};store.set("voices7",voices);store.set("speakers",speakers);store.set("manual",manual);store.set("cur",cur);entries=[];store.set("entries",entries);renderAll();renderChips();act("Done. Everyone is forgotten.")};
+/* Start fresh: forgets every name and voice. Needs a second tap within 4 seconds. */
+let rpArm=0;for(const fb of document.querySelectorAll(".forgetAll"))fb.onclick=e=>{const b=e.currentTarget;if(Date.now()-rpArm>4000){rpArm=Date.now();b.textContent="Tap again to forget everyone";setTimeout(()=>b.textContent="Forget all voices",4000);return}
+ rpArm=0;b.textContent="Forget all voices";teaching=null;manual=["m0"];cur="m0";voices={};speakers={};store.set("voices7",voices);store.set("speakers",speakers);store.set("manual",manual);store.set("cur",cur);entries=[];store.set("entries",entries);renderAll();renderChips();act("Done. Everyone is forgotten.");vRender();vStatus();$("#vStat").textContent=$("#vSheet").classList.contains("open")?"Done. Everyone is forgotten. Add the first person below.":""};
 
 /* Name a person, or fix who said something */
 let naming=null,fixing=null;
@@ -401,7 +403,7 @@ const TEACH=15;let teaching=null,teachSecs=0,teachFirst=false,setupStarted=false
 const named=id=>speakers[id]&&!/^Person \d+$/.test(speakers[id].name);
 function vRender(){const L=$("#vList");L.replaceChildren();
  for(const id of manual){if(!named(id))continue;const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.setAttribute("aria-pressed",id==teaching);
-  const n=document.createElement("span");n.textContent=s.name;const st=document.createElement("small");st.textContent=id==teaching&&teachSecs<TEACH?"Listening…":protos(id).length?"Voice saved ✓":"Tap to start";b.append(n,st);b.onclick=()=>teach(id);L.append(b)}
+  const n=document.createElement("span");n.textContent=s.name;const st=document.createElement("small");st.textContent=id==teaching&&teachSecs<TEACH?"Listening…":protos(id).length?"Saved ✓ · tap to redo":"Tap to record";b.append(n,st);b.onclick=()=>teach(id);L.append(b)}
  if(!L.children.length){const e=document.createElement("p");e.style.cssText="margin:0;color:var(--soft);font-size:18px";e.textContent="Add the first person below.";L.append(e)}}
 function vStatus(){const t=$("#vStat");let w=0;
  if(!teaching)t.textContent="";

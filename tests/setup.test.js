@@ -24,10 +24,10 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  await say('Hello this is me talking',V(1),5);check((await p.locator('#vStat').innerText()).includes('Keep talking, Mum'),'5 it encourages her to keep going');
  await say('more talking',V(1,3),5);await say('and a bit more',V(1),6);
  check((await p.locator('#vStat').innerText()).includes("Done: Mum's voice is saved"),'6 after about 15 seconds it says Mum is saved');
- check((await p.locator('#vList').innerText()).includes('Voice saved'),'7 the list shows a tick next to Mum');
+ check((await p.locator('#vList').innerText()).includes('Saved ✓'),'7 the list shows a tick next to Mum');
  await p.fill('#vName','Dad');await p.press('#vName','Enter');await W(150);
  await say('Dad here',V(2),8);await say('still Dad',V(2),8);
- check((await p.locator('#vList').innerText()).match(/Voice saved/g)?.length==2,'8 Dad is saved too');
+ check((await p.locator('#vList').innerText()).match(/Saved ✓/g)?.length==2,'8 Dad is saved too');
  await p.screenshot({path:`/tmp/setup-${tag}-2.png`});
  await p.tap('#vSheet [data-close]');await W(200);
  check((await p.locator('#stxt').textContent())=='Paused','9 Done stops listening again, as it was before');
@@ -52,6 +52,18 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  const ch2=await p.locator('#chips').innerText();check(ch2.includes('Mum')&&ch2.includes('Dad')&&(await txt()).startsWith('Tap Start'),'23 next time: empty screen, Mum and Dad remembered');
  await p.tap('#openSet');await W(100);await p.tap('#mode button[data-v=tap]');await W(100);
  check(!(await p.locator('#set .vsetup').isVisible()),'24 setup is hidden in Tap-a-name mode');
- check(errs.length==0,'25 no page errors: '+errs.join('; '));
+ await p.tap('#mode button[data-v=auto]');await W(100);await p.tap('#set .vsetup');await W(150);
+ check((await p.locator('#vList').innerText()).includes('tap to redo'),'26 recorded people say "tap to redo"');
+ await p.fill('#vName','Gran');await p.tap('#vAddBtn');await W(150);await p.tap('#vSheet [data-close]');await W(150);
+ await p.tap('#go');await W(200);await say('I am a visitor nobody recorded',V(8),3);
+ check(/Person \d+ \| I am a visitor nobody recorded$/.test(await txt()),'27 an unrecorded voice is not given a named person (Gran) who has not recorded yet: '+await txt());
+ await p.tap('#openSet');await W(100);await p.tap('#set .vsetup');await W(150);
+ await p.tap('#vSheet .forgetAll');await W(100);check((await p.locator('#vSheet .forgetAll').innerText()).includes('Tap again'),'28 Forget all voices asks for a second tap');
+ await W(4200);check((await p.locator('#vSheet .forgetAll').innerText())=='Forget all voices'&&(await p.locator('#vList').innerText()).includes('Mum'),'29 a single tap forgets nothing');
+ await p.tap('#vSheet .forgetAll');await p.tap('#vSheet .forgetAll');await W(150);
+ check(!(await p.locator('#vList').innerText()).includes('Mum')&&(await p.locator('#vStat').innerText()).includes('Everyone is forgotten'),'30 two taps forget everyone');
+ await p.tap('#vSheet [data-close]');await W(150);
+ check(await p.evaluate(()=>localStorage.getItem('cap.voices7'))=='{}','31 no voices are left on the device');
+ check(errs.length==0,'32 no page errors: '+errs.join('; '));
  await ctx.close()}
 await b.close();console.log(bad?`${bad} FAILED`:'ALL PASS');process.exit(bad?1:0)})();
