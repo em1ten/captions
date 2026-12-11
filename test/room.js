@@ -12,9 +12,10 @@ window.roomTest = async function (o = {}) {
     const ac = new AudioContext(); await ac.resume();
     const dest = ac.createMediaStreamDestination(); let out = dest;
     if (o.room) {
-      const ir = ac.createBuffer(1, ac.sampleRate * 0.6, ac.sampleRate), d = ir.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ac.sampleRate * 0.12)) * 0.5; d[0] = 1;
-      const conv = ac.createConvolver(); conv.normalize = true; conv.buffer = ir; const g = ac.createGain(); g.gain.value = 0.5; g.connect(conv); conv.connect(dest); out = g;
+      // simple room echo: the dry voice plus three quieter reflections
+      const g = ac.createGain(); g.gain.value = 0.8; g.connect(dest);
+      for (const [ms, lv] of [[45, 0.45], [110, 0.3], [230, 0.18]]) { const dl = ac.createDelay(1); dl.delayTime.value = ms / 1000; const gg = ac.createGain(); gg.gain.value = lv; g.connect(dl); dl.connect(gg); gg.connect(dest); }
+      out = g;
       const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
       for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (o.noise || 0.006);
       const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; ns.connect(dest); ns.start();
