@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Voice model bench</title></head>
+<body style="font:15px system-ui;padding:16px"><h1>Voice model bench</h1><pre id="out">starting…
+</pre>
+<script type="module">
+// Compares free voice (speaker) models on real recordings: clean full phrases, and short 2 s bits with room echo and noise.
+// EER = how often it mixes people up at the best threshold (lower is better).
+import { AutoProcessor, AutoModel, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2";
+import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs";
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+env.allowLocalModels = false;
+const out = document.getElementById("out"), log = t => { out.textContent += t + "\n"; console.log(t); };
+window.onerror = (m) => log("ERROR " + m);
+try {
+const REPO = "csukuangfj/speaker-embedding-models";
+const tree = await (await fetch(`https://huggingface.co/api/models/${REPO}/tree/main`)).json();
+const files = tree.filter(f => f.path.endsWith(".onnx")).map(f => ({ name: f.path, mb: Math.round((f.lfs?.size || f.size) / 1e6) }));
+log("available: " + files.filter(f => /_en_|voxceleb/i.test(f.name)).map(f => f.name + " " + f.mb + "MB").join(" | "));
+const ac = new AudioContext();
+async function to16k(buf) { const ab = await ac.decodeAudioData(buf); const oc = new OfflineAudioContext(1, Math.ceil(ab.duration * 16000), 16000); const s = oc.createBufferSource(); s.buffer = ab; s.connect(oc.destination); s.start(); return (await oc.startRendering()).getChannelData(0); }
+const clips = [];
+for (const off of [0, 150, 300, 450, 600, 750, 900, 1050]) {
+  const j = await (await fetch(`https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=other&split=test&offset=${off}&length=6`)).json();
+  for (const r of j.rows) clips.push({ spk: r.row.speaker_id, a: await to16k(await (await fetch(r.row.audio[0].src)).arrayBuffer()) });
+}
+log(`clips ${clips.length}, speakers ${new Set(clips.map(c => c.spk)).size}`);
+function room(a) { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) { let v = 0.8 * a[i]; for (const [ms, g] of [[45, .45], [110, .3], [230, .18]]) { const k = i - ms * 16; if (k >= 0) v += g * 0.8 * a[k]; } o[i] = v + (Math.random() * 2 - 1) * 0.006; } return o; }
+const conds = { "clean, whole phrase": clips.map(c => c.a.slice(0, 16000 * 8)), "room, 2 s bits": clips.map(c => room(c.a.slice(16000 * 0.5, 16000 * 2.5))) };
+const norm = v => { let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1; return Float32Array.from(v, x => x / n); };
+const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+function score(embs) {
+  const same = [], diff = []; for (let i = 0; i < embs.length; i++) for (let j = i + 1; j < embs.length; j++) (clips[i].spk == clips[j].spk ? same : diff).push(dot(embs[i], embs[j]));
+  let eer = 1; for (const t of [...same, ...diff].sort((a, b) => a - b)) { const fr = same.filter(x => x < t).length / same.length, fa = diff.filter(x => x >= t).length / diff.length; eer = Math.min(eer, Math.max(fr, fa)); }
+  const m = a => a.reduce((x, y) => x + y, 0) / a.length;
+  return `EER ${(100 * eer).toFixed(1)}%  same ${m(same).toFixed(2)}  diff ${m(diff).toFixed(2)}`;
+}
+const proc = await AutoProcessor.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM");
+const ours = await AutoModel.from_pretrained("onnx-community/wespeaker-voxceleb-resnet34-LM", { device: "wasm", dtype: "q8" });
+async function run(name, fn) {
+  for (const [c, audios] of Object.entries(conds)) { const t0 = performance.now(); const e = []; for (const a of audios) e.push(norm(await fn(a))); log(`${name} | ${c} | ${score(e)} | ${((performance.now() - t0) / audios.length).toFixed(0)} ms each`); }
+}
+await run("current (WeSpeaker ResNet34 q8, 7MB)", async a => { const o = await ours(await proc(a)); return o[Object.keys(o)[0]].data; });
+const want = (new URLSearchParams(location.search).get("m") || "wespeaker_en_voxceleb_resnet34_LM,campplus_sv_en_voxceleb,eres2net_sv_en_voxceleb,titanet_small,ecapa").split(",");
+for (const w of want) {
+  const f = files.find(f => f.name.includes(w)); if (!f) { log("not found: " + w); continue; }
+  let s; try { s = await ort.InferenceSession.create(`https://huggingface.co/${REPO}/resolve/main/${f.name}`); } catch (e) { log(f.name + " failed to load: " + e.message); continue; }
+  try {
+    await run(`${f.name} (${f.mb}MB)`, async a => { const x = (await proc(a)).input_features; const r = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", x.data, x.dims) }); return r[s.outputNames[0]].data; });
+  } catch (e) { log(f.name + " failed: " + e.message); }
+}
+log("DONE");
+} catch (e) { log("ERROR " + e.message); }
+</script></body></html>
