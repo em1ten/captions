@@ -103,7 +103,10 @@ body.on #now.show{display:flex}
 #vBar{height:16px;border-radius:8px;background:var(--line);overflow:hidden;margin:0 0 16px}#vBar i{display:block;height:100%;width:0;background:var(--go);transition:width .3s}
 #vAdd{display:flex;gap:8px}#vAdd input{flex:1}
 body:not(.auto) .autoOnly{display:none}
-#emptyAuto button{margin-top:16px;font-size:22px;min-height:64px}
+#empty button{margin:16px 10px 0 0;font-size:22px;min-height:64px}
+/* No names: one plain stream of words, like a simple captions app */
+body.plain #chips,body.plain #now.show,body.plain .who{display:none}
+body.plain .blk{border:0;padding:0}
 .sw[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:3px}
 </style>
 </head>
@@ -117,7 +120,7 @@ body:not(.auto) .autoOnly{display:none}
 </header>
 <div id="now" aria-hidden="true"><span id="nowName"></span><small>talking</small></div>
 <main id="log" aria-live="polite" aria-label="Conversation">
-  <div id="empty"><b>Tap Start to begin.</b><span id="emptyAuto"><br><button class="vsetup">Record voices</button></span><span id="emptyTap"></span></div>
+  <div id="empty"><b>Tap Start to begin.</b><span id="emptyAuto"><br><button class="vsetup">Record voices</button></span><span id="emptyTap"></span><br><button class="namesToggle"></button></div>
 </main>
 <button id="latest">↓ Newest words</button>
 <footer>
@@ -133,7 +136,7 @@ body:not(.auto) .autoOnly{display:none}
  <div class="card">
   <h2 id="setH">Settings <button data-close>Done</button></h2>
   <div class="row"><p class="l">Who's talking</p>
-   <div class="seg" id="mode"><button data-v="auto">Automatic</button><button data-v="tap">Tap a name</button></div>
+   <div class="seg" id="mode"><button data-v="auto">Automatic</button><button data-v="tap">Tap a name</button><button data-v="plain">No names</button></div>
    <small id="modeHelp"></small>
   </div>
   <div class="row" id="langRow"><label for="lang">Language</label>
@@ -197,8 +200,8 @@ let running=false, engine=null, wake=null, interimEl=null;
 const log=$("#log"), emptyEl=$("#empty");
 
 function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+((parseInt(id.slice(1))||0)+1),c};store.set("speakers",speakers)}return speakers[id]}
-function apply(){document.body.classList.toggle("auto",S.mode=="auto");$("#langRow").style.display=S.mode=="auto"?"none":"";
- $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 75 MB (use Wi-Fi); after that it starts in a few seconds.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
+function apply(){document.body.classList.toggle("auto",S.mode=="auto");document.body.classList.toggle("plain",S.mode=="plain");emptyEl.querySelector(".namesToggle").textContent=S.mode=="plain"?"Turn names on":"Turn names off";$("#langRow").style.display=S.mode=="auto"?"none":"";
+ $("#modeHelp").textContent=S.mode=="auto"?"Recognises people by their voice. Everything stays on this device. English only. The first time it downloads about 75 MB (use Wi-Fi); after that it starts in a few seconds.":S.mode=="plain"?"One stream of words with no names, like a simple captions app. Works in other languages, nothing to download.":"Someone taps the name of whoever is talking. Works in other languages, nothing to download.";
  root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
  for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#mode",S.mode]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);renderChips()}
 function save(k){store.set(k,S[k])}
@@ -223,7 +226,7 @@ function stick(force){if(force||follow){log.scrollTop=log.scrollHeight;$("#lates
 log.addEventListener("scroll",()=>{follow=nearBottom();if(follow)$("#latest").style.display="none"});
 $("#latest").onclick=()=>{follow=true;stick(true)};
 function add(id,text){text=(text||"").trim();if(!text)return;const now=Date.now(),last=entries[entries.length-1];emptyEl.remove();
- let rid;if(last&&last.spk==id&&now-last.t<20000&&!last.sample){last.text+=" "+text;last.t=now;rid=last.id;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
+ let rid;if(last&&last.spk==id&&now-last.t<(S.mode=="plain"?4000:20000)&&!last.sample){last.text+=" "+text;last.t=now;rid=last.id;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
  else{const e={id:seq++,spk:id,text,t:now,t0:now};rid=e.id;store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
  store.set("entries",entries);mark();showNow();stick();return rid}
 function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
@@ -372,7 +375,9 @@ $("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
 $("#look").onclick=()=>{S.look=LOOKS[(LOOKS.indexOf(S.look)+1)%LOOKS.length];save("look");apply()};
 const seg=(g,k,num)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;S[k]=num?+b.dataset.v:b.dataset.v;save(k);apply();if(k=="times")renderAll()};
 seg("#font","font");seg("#times","times",1);
-$("#mode").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.v==S.mode)return;if(running)stop();S.mode=b.dataset.v;store.set("mode6",S.mode);if(S.mode=="auto"){if(modelState=="failed"){worker=null;modelState="idle"}loadModels()}apply();renderAll()};
+function setMode(m){if(m==S.mode)return;if(running)stop();S.mode=m;store.set("mode6",S.mode);if(S.mode!="plain")store.set("names",S.mode);if(S.mode=="auto"){if(modelState=="failed"){worker=null;modelState="idle"}loadModels()}apply();renderAll()}
+$("#mode").onclick=e=>{const b=e.target.closest("button");if(b)setMode(b.dataset.v)};
+emptyEl.querySelector(".namesToggle").onclick=()=>setMode(S.mode=="plain"?(store.get("names",canAuto?"auto":"tap")=="auto"&&canAuto?"auto":"tap"):"plain");
 function plain(){return entries.map(e=>`${S.times?fmt(e.t0||e.t)+" ":""}${spk(e.spk).name}: ${e.text}`).join("\n\n")}
 const act=t=>{$("#actMsg").textContent=t;setTimeout(()=>$("#actMsg").textContent="",5000)};
 $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(plain());act("Copied.")}catch(e){act("Copying isn't allowed here.")}};
