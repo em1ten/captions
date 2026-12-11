@@ -19,7 +19,7 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  const ctx=await b.newContext({...devices[dev]});await ctx.addInitScript(FAKE);const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
  const txt=async()=>(await p.locator('#log').innerText()).replace(/\n+/g,' | ');const W=ms=>p.waitForTimeout(ms);
  const say=(t,f)=>p.evaluate(([t,f])=>window.__rec.say(t,f),[t,f]);const listening=()=>p.evaluate(()=>window.__rec&&window.__rec.on);
- await p.goto('file://'+require('path').resolve(__dirname,'../index.html'));await W(200);
+ await p.goto('file://'+require('path').resolve(process.argv[2]||require('path').join(__dirname,'../index.html')));await W(200);
  await p.tap('#go');await W(100);check(await listening(),'1 Start begins listening');
  await say('Hello Mum how are you',false);await say('Hello Mum how are you today',true);await W(50);
  check((await txt()).includes('Person 1 | Hello Mum how are you today'),'2 words appear under Person 1');

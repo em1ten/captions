@@ -1,0 +1,57 @@
+// Step-by-step test of the optional voice setup and the "who is talking" cues, with a stand-in for the models.
+// Run: npm i playwright-core && node tests/setup.test.js [path-to-index.html]
+const {chromium,devices}=require('playwright-core');const path=require('path');
+const PAGE='file://'+path.resolve(process.argv[2]||path.join(__dirname,'../index.html'));
+const MOCK=`onmessage=({data})=>{if(data.type=='go-ready'){setTimeout(()=>postMessage({type:'ready'}),20)}
+ if(data.type=='say'){postMessage({type:'speech',id:1});postMessage({type:'interim',id:1,text:data.text});postMessage({type:'final',id:1,text:data.text,emb:new Float32Array(data.emb),secs:data.secs||3});postMessage({type:'done',id:1})}};`;
+const INIT=`window.__forceAuto=true;window.__workerURL=URL.createObjectURL(new Blob([${JSON.stringify(MOCK)}],{type:'text/javascript'}));
+const W=window.Worker;window.Worker=function(u,o){const w=new W(u);window.__w=w;return w};
+window.__gum=0;navigator.mediaDevices.getUserMedia=async()=>{window.__gum++;const ac=new AudioContext();const o=ac.createOscillator();const d=ac.createMediaStreamDestination();o.connect(d);o.start();return d.stream};`;
+const V=(i,j=0)=>{const v=new Array(256).fill(0);v[i]=1;if(j){v[i]=0.9;v[j]=0.43}return v};
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+let bad=0;const check=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)bad++};
+for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.log('=== '+tag);
+ const ctx=await b.newContext({...devices[dev]});await ctx.addInitScript(INIT);const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+ const W=ms=>p.waitForTimeout(ms);const txt=async()=>(await p.locator('#log').innerText()).replace(/\n+/g,' | ');
+ const say=async(text,emb,secs)=>{await p.evaluate(([t,e,s])=>window.__w.postMessage({type:'say',text:t,emb:e,secs:s}),[text,emb,secs]);await W(80)};
+ await p.goto(PAGE);await W(200);await p.evaluate(()=>window.__w.postMessage({type:'go-ready'}));await W(100);
+ check(await p.locator('#log .vsetup').isVisible(),'1 the empty screen offers "Record voices"');
+ await p.tap('#log .vsetup');await W(150);check(await p.locator('#vSheet').isVisible(),'2 the setup sheet opens');
+ await p.fill('#vName','Mum');await p.tap('#vAddBtn');await W(250);
+ check((await p.locator('#stxt').textContent())=='Listening','3 adding a name starts listening by itself');
+ check((await p.locator('#vStat').innerText()).includes('Mum, please talk now'),'4 it asks Mum to talk: '+await p.locator('#vStat').innerText());
+ await p.screenshot({path:`/tmp/setup-${tag}-1.png`});
+ await say('Hello this is me talking',V(1),5);check((await p.locator('#vStat').innerText()).includes('Keep talking, Mum'),'5 it encourages her to keep going');
+ await say('more talking',V(1,3),5);await say('and a bit more',V(1),6);
+ check((await p.locator('#vStat').innerText()).includes("Done: Mum's voice is saved"),'6 after about 15 seconds it says Mum is saved');
+ check((await p.locator('#vList').innerText()).includes('Voice saved'),'7 the list shows a tick next to Mum');
+ await p.fill('#vName','Dad');await p.press('#vName','Enter');await W(150);
+ await say('Dad here',V(2),8);await say('still Dad',V(2),8);
+ check((await p.locator('#vList').innerText()).match(/Voice saved/g)?.length==2,'8 Dad is saved too');
+ await p.screenshot({path:`/tmp/setup-${tag}-2.png`});
+ await p.tap('#vSheet [data-close]');await W(200);
+ check((await p.locator('#stxt').textContent())=='Paused','9 Done stops listening again, as it was before');
+ check((await txt()).startsWith('Tap Start'),'10 nothing said during setup appears on screen');
+ const ch=await p.locator('#chips').innerText();check(ch.includes('Mum')&&ch.includes('Dad'),'11 Mum and Dad show at the bottom: '+ch.replace(/\n/g,' '));
+ await p.tap('#go');await W(200);check(await p.locator('#now').isHidden(),'12 no "talking" banner before anyone speaks');
+ await say('Who wants tea?',V(2));check((await txt())=='Dad | Who wants tea?','13 Dad is named from his first words');
+ check(await p.locator('#now').isVisible()&&(await p.locator('#nowName').innerText())=='Dad','14 a big "Dad talking" banner shows');
+ check(await p.evaluate(()=>window.__gum)==1,'14b the microphone was asked for only once (setup, Stop, then Start)');
+ await say('Yes please',V(1,3),2);check((await txt()).endsWith('Mum | Yes please'),'15 Mum is named from her first words');
+ check((await p.locator('#nowName').innerText())=='Mum','16 the banner switches to Mum');
+ check(await p.evaluate(()=>{const b=[...document.querySelectorAll('#log .blk')];return b.length==2&&b[1].classList.contains('newest')&&!b[0].classList.contains('newest')}),'17 only the newest line is marked big');
+ const big=await p.evaluate(()=>[...document.querySelectorAll('#log .who')].map(w=>parseFloat(getComputedStyle(w).fontSize)));check(big[1]>big[0],'18 the newest name is larger: '+big.join(' > '));
+ await p.screenshot({path:`/tmp/setup-${tag}-3.png`});
+ await p.tap('#openSet');await W(100);check(await p.locator('#set .vsetup').isVisible(),'19 Settings has "Record voices"');
+ await p.tap('#set .vsetup');await W(150);await p.tap('#vList button:has-text("Mum")');await W(100);
+ check((await p.locator('#stxt').textContent())=='Listening','20 re-doing a voice while listening keeps listening');
+ await say('new Mum voice',V(5),16);await p.tap('#vSheet [data-close]');await W(150);
+ check((await p.locator('#stxt').textContent())=='Listening'&&!(await txt()).includes('new Mum voice'),'21 closing setup carries on listening; setup words not shown');
+ await say('Mum again',V(5));check(/Mum \| [^|]*Mum again$/.test(await txt()),'22 the re-done voice is recognised');
+ await p.tap('#go');await W(100);await p.reload();await W(250);
+ const ch2=await p.locator('#chips').innerText();check(ch2.includes('Mum')&&ch2.includes('Dad')&&(await txt()).startsWith('Tap Start'),'23 next time: empty screen, Mum and Dad remembered');
+ await p.tap('#openSet');await W(100);await p.tap('#mode button[data-v=tap]');await W(100);
+ check(!(await p.locator('#set .vsetup').isVisible()),'24 setup is hidden in Tap-a-name mode');
+ check(errs.length==0,'25 no page errors: '+errs.join('; '));
+ await ctx.close()}
+await b.close();console.log(bad?`${bad} FAILED`:'ALL PASS');process.exit(bad?1:0)})();

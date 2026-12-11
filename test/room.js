@@ -24,8 +24,8 @@ window.roomTest = async function (o = {}) {
     for (let k = 0; k < 5; k++) for (let s = 0; s < 4; s++) {
       const c = clips[s * 5 + k], b = await ac.decodeAudioData(c.buf.slice(0)), src = ac.createBufferSource(); src.buffer = b;
       const vg = ac.createGain(); vg.gain.value = vols[s]; src.connect(vg); vg.connect(out);
-      const dur = Math.min(b.duration, lens[k % lens.length]); src.start(t, 0, dur);
-      window.__truth.push({ spk: c.spk, text: c.text }); t += dur + gaps[n++ % gaps.length];
+      const rate = o.rate || 1; src.playbackRate.value = rate; const dur = Math.min(b.duration, lens[k % lens.length]); src.start(t, 0, dur); const took = dur / rate;
+      window.__truth.push({ spk: c.spk, text: c.text }); t += took + gaps[n++ % gaps.length];
     }
     window.__endAt = Date.now() + (t - ac.currentTime + 3) * 1000;
     return dest.stream;
@@ -34,7 +34,8 @@ window.roomTest = async function (o = {}) {
 };
 // Score: each recording's first words are looked up in the transcript to see who it was given to.
 window.roomScore = function () {
-  const E = JSON.parse(localStorage.getItem("cap.entries") || "[]"), sp = JSON.parse(localStorage.getItem("cap.speakers") || "{}");
+  // read what is on screen (conversations are no longer saved)
+  const E = [...document.querySelectorAll("#log .blk:not(.interim)")].map(b => ({ spk: b.querySelector(".who span").textContent, text: b.querySelector(".txt").textContent })), sp = {};
   const norm = s => s.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
   const words = E.map(e => ({ who: e.spk, w: norm(e.text).split(" ") }));
   const votes = {}, rows = [];
@@ -45,6 +46,10 @@ window.roomScore = function () {
   }
   const used = new Set(); let right = 0;
   for (const s of Object.keys(votes)) { const best = Object.entries(votes[s]).sort((a, b) => b[1] - a[1]); for (const [who, n] of best) if (!used.has(who)) { used.add(who); right += n; break; } }
-  return { right, of: window.__truth.length, heard: rows.filter(r => r[1]).length, people: new Set(E.map(e => e.spk)).size,
+  // word error rate over everything (only meaningful when whole recordings were played)
+  const R = norm(window.__truth.map(t => t.text).join(" ")).split(" "), H = norm(E.map(e => e.text).join(" ")).split(" ").filter(Boolean);
+  let prev = Array.from({ length: H.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= R.length; i++) { const cur = [i]; for (let j = 1; j <= H.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (R[i - 1] == H[j - 1] ? 0 : 1)); prev = cur; }
+  return { wer: +(100 * prev[H.length] / R.length).toFixed(1), right, of: window.__truth.length, heard: rows.filter(r => r[1]).length, people: new Set(E.map(e => e.spk)).size,
     lines: E.map(e => (sp[e.spk] ? sp[e.spk].name : e.spk) + ": " + e.text.slice(0, 80)), left: Math.round((window.__endAt - Date.now()) / 1000) };
 };
