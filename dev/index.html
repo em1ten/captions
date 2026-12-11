@@ -156,10 +156,10 @@ a{color:var(--s0)}
 const $=s=>document.querySelector(s), root=document.documentElement;
 const LANGS=[["English (UK)","en-GB"],["English (US)","en-US"],["English (Australia)","en-AU"],["English (Ireland)","en-IE"],["French","fr-FR"],["Spanish","es-ES"],["German","de-DE"],["Italian","it-IT"],["Dutch","nl-NL"],["Portuguese","pt-PT"]];
 const LOOKS=["auto","dark","light","yellow"], LOOKNAME={auto:"Colours",dark:"Dark",light:"Light",yellow:"Yellow"};
-const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v))}catch(e){}}};
-try{for(const k of ["prof","voices","mode3","sens3","sens4","guess","eng","key"])localStorage.removeItem("cap."+k)}catch(e){}
+const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){if(k=="entries")return;/* chats are never saved: each visit starts empty */try{localStorage.setItem("cap."+k,JSON.stringify(v))}catch(e){}}};
+try{for(const k of ["prof","voices","mode3","sens3","sens4","guess","eng","key","entries"])localStorage.removeItem("cap."+k)}catch(e){}
 const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang",(navigator.language||"en-GB").startsWith("en-US")?"en-US":"en-GB"),times:store.get("times",0),mode:"tap"};
-let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), seq=store.get("seq",1);
+let speakers=store.get("speakers",{}), entries=[], manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), seq=store.get("seq",1);
 if(!Array.isArray(manual)||!manual.length)manual=["m0"];if(!manual.includes(cur))cur=manual[0];
 let running=false, engine=null, wake=null, interimEl=null;
 const log=$("#log"), emptyEl=$("#empty");
@@ -352,7 +352,7 @@ const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).na
 $("#nameOk").onclick=nameOk;$("#nameIn").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();nameOk()}});
 
 S.mode=store.get("mode6",canAuto?"auto":"tap");if(S.mode=="auto"&&!canAuto)S.mode="tap";
-apply();renderAll();if(S.mode=="auto")loadModels();
+forgetUnnamed();apply();renderAll();if(S.mode=="auto")loadModels();
 }
 </script>
 </body>

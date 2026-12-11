@@ -39,7 +39,8 @@ for(const [dev,tag] of [['iPad (gen 7)','ipad'],['iPhone 13','phone']]){console.
  await say('Back again',V(1));check((await txt())=='Mum | Back again','15 still listening after New conversation, Mum recognised');
  await p.tap('#go');await W(100);
  await p.reload();await W(200);await p.evaluate(()=>window.__w.postMessage({type:'go-ready'}));await W(250);await p.tap('#go');await W(150);
- await say('Morning everyone',V(1));const t16=await txt();check(/Mum \| [^|]*Morning everyone$/.test(t16),'16 next day: Mum is recognised by voice without tapping: '+t16);
+ await say('Morning everyone',V(1));const t16=await txt();check(t16=='Mum | Morning everyone','16 next day: the screen starts empty and Mum is recognised by voice without tapping: '+t16);
+ check(!(await p.evaluate(()=>localStorage.getItem('cap.entries'))),'16b no conversation text is saved on the device');
  await p.tap('#openSet');await W(100);await p.tap('#mode button[data-v=tap]');await W(100);await p.tap('#set [data-close]');await W(100);
  check(!(await p.evaluate(()=>document.body.classList.contains('auto')))&&(await p.locator('#chips').innerText()).includes('+ Add person'),'17 switching to Tap a name shows the tap buttons');
  await p.tap('#openSet');await W(100);await p.tap('#mode button[data-v=auto]');await p.tap('#set [data-close]');await W(100);
