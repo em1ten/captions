@@ -419,7 +419,7 @@ $("#vAddBtn").onclick=vAdd;$("#vName").addEventListener("keydown",e=>{if(e.key==
 
 S.mode=store.get("mode6",canAuto?"auto":"tap");if(S.mode=="auto"&&!canAuto)S.mode="tap";
 forgetUnnamed();apply();renderAll();if(S.mode=="auto")loadModels();
-if("serviceWorker" in navigator&&location.protocol=="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+if("serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 </script>
 </body>

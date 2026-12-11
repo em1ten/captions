@@ -7,7 +7,7 @@ import { pipeline, AutoProcessor, AutoModel, Tensor, env } from "https://cdn.jsd
 
 env.allowLocalModels = false;
 const SR = 16000, FRAME = 512, FRAME_MS = 32;
-const START_P = 0.5, STAY_P = 0.35, END_SILENCE_MS = 400, MAX_PHRASE_S = 8, PRE_FRAMES = 4;
+const START_P = 0.5, STAY_P = 0.35, END_SILENCE_MS = 400, SOFT_PHRASE_S = 6, MAX_PHRASE_S = 12, PRE_FRAMES = 8;
 let vad = null, asr = null, spkProc = null, spk = null, vadState = null;
 const srT = new Tensor("int64", [16000n], []);
 
@@ -45,8 +45,24 @@ async function speechProb(frame) {
 }
 
 async function words(audio) {
-  const out = await asr(audio, { max_new_tokens: Math.ceil(audio.length / SR * 6) + 6 });
-  return (out && out.text || "").replace(/\s*,(\s*,)+/g, ",").replace(/\s+/g, " ").trim();
+  // a cap on word-pieces per second stops runaway repeats; 7 a second is plenty even for fast talkers
+  const out = await asr(audio, { max_new_tokens: Math.ceil(audio.length / SR * 7) + 6 });
+  return tidy(out && out.text || "");
+}
+
+// The model sometimes gets stuck repeating itself ("M. M. M. M.", or a whole clause again and again).
+// A phrase of 3+ words said twice in a row is kept once; a word or two ("yes yes") at most twice.
+function tidy(t) {
+  t = t.replace(/\s*,(\s*,)+/g, ",").replace(/\s+/g, " ").trim();
+  const w = t.split(" "), k = x => x.toLowerCase().replace(/[^a-z0-9']/g, "");
+  const same = (i, j, n) => { for (let m = 0; m < n; m++) if (k(w[i + m]) !== k(w[j + m])) return false; return true; };
+  for (let n = 12; n >= 1; n--) {
+    for (let i = 0; i + 2 * n <= w.length; i++) {
+      const keep = n >= 3 ? 1 : 2;
+      while (i + (keep + 1) * n <= w.length && (keep === 1 || same(i, i + n, n)) && same(i + (keep - 1) * n, i + keep * n, n)) w.splice(i + keep * n, n);
+    }
+  }
+  return w.join(" ");
 }
 
 async function voice(audio) {
@@ -80,8 +96,8 @@ async function split(audio, depth = 0) {
 let phrase = null, pre = [], silence = 0, lastInterim = 0, pid = 0, pending = new Float32Array(0);
 const join = ch => { let n = 0; for (const c of ch) n += c.length; const a = new Float32Array(n); let o = 0; for (const c of ch) { a.set(c, o); o += c.length; } return a; };
 
-async function finish(p) {
-  const keep = Math.max(0, p.frames.length - Math.max(0, silence - 3));
+async function finish(p, cutMidway) {
+  const keep = cutMidway ? p.frames.length : Math.max(0, p.frames.length - Math.max(0, silence - 3));
   const audio = join(p.frames.slice(0, keep));
   if (audio.length < SR * 0.3) { postMessage({ type: "drop", id: p.id }); return; }
   const parts = await split(audio);
@@ -98,14 +114,27 @@ async function onFrame(f) {
   postMessage({ type: "level", p });
   if (!phrase) {
     pre.push(f); if (pre.length > PRE_FRAMES) pre.shift();
-    if (p >= START_P) { phrase = { frames: pre.slice(), id: ++pid }; pre = []; silence = 0; postMessage({ type: "speech", id: phrase.id }); }
+    if (p >= START_P) { phrase = { frames: pre.slice(), probs: pre.map(() => 0), id: ++pid }; pre = []; silence = 0; postMessage({ type: "speech", id: phrase.id }); }
     return;
   }
   phrase.frames.push(f);
   silence = p < STAY_P ? silence + 1 : 0;
   const secs = phrase.frames.length * FRAME / SR;
-  if (silence * FRAME_MS >= END_SILENCE_MS || secs >= MAX_PHRASE_S) {
+  phrase.probs.push(p);
+  // Fast talkers hardly pause: after 6 s, end at the first little breath (2 quiet frames);
+  // at 12 s, cut at the quietest moment of the last 2 s, so words are not chopped in half.
+  if (silence * FRAME_MS >= END_SILENCE_MS || (secs >= SOFT_PHRASE_S && silence >= 2)) {
     const p2 = phrase; phrase = null; await finish(p2); silence = 0; return;
+  }
+  if (secs >= MAX_PHRASE_S) {
+    const n = phrase.frames.length, from = n - Math.round(2 * SR / FRAME);
+    let at = n, lo = Infinity;
+    for (let i = from; i < n; i++) if (phrase.probs[i] < lo) { lo = phrase.probs[i]; at = i + 1; }
+    const rest = phrase.frames.slice(at), restP = phrase.probs.slice(at), p2 = phrase;
+    p2.frames = p2.frames.slice(0, at);
+    phrase = { frames: rest, probs: restP, id: ++pid }; silence = 0;
+    postMessage({ type: "speech", id: phrase.id });
+    await finish(p2, true); return;
   }
   if (secs > 1.5 && Date.now() - lastInterim > 2000) {
     lastInterim = Date.now();
