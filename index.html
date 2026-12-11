@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live captions</title>
+<meta name="claude:search" content="A large-print live captions app that turns speech into text on a phone or tablet. Each speaker's words appear in their own colour with a name label, and the text size, colours and font can be changed. It works like a free speech-to-text or subtitles app for conversations, and guesses who is talking from the sound of each voice.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Captions">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+/* VOICE: calm, plain, kind; nothing between her and the words.
+   IDEA: a theatre caption board: words big and bright, everything else out of the way.
+   PICTURE: the live transcript itself, filling the screen, each voice with its own colour bar.
+   COLOUR and TYPE: pure black/white or yellow-on-black; six speaker colours tuned for each ground; Atkinson Hyperlegible.
+   LAYOUT: slim top bar, transcript fills the middle, one huge Start button and speaker chips at the bottom. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--soft:light-dark(#555,#bbb);--line:light-dark(#d6d6d6,#333);--panel:light-dark(#f2f2f2,#161616);--go:light-dark(#0a6b2e,#38d26f);--stop:light-dark(#b00020,#ff5c6c);--fs:44px;--font:"Atkinson Hyperlegible",system-ui,-apple-system,sans-serif;
+--s0:light-dark(#0a4fb8,#8cc0ff);--s1:light-dark(#a33a00,#ffb27a);--s2:light-dark(#0b6b2f,#7ee0a0);--s3:light-dark(#6b2fb3,#d6b0ff);--s4:light-dark(#00686b,#6fe3e6);--s5:light-dark(#a4135b,#ff9ccc)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}
+:root[data-look=yellow]{color-scheme:dark;--bg:#000;--ink:#ffe600;--soft:#e6d36a;--line:#4a4300;--panel:#141200}
+:root[data-font=system]{--font:system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--font);overflow:hidden;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit}
+button{min-height:52px;min-width:52px;border-radius:14px;border:2px solid var(--line);background:var(--panel);font-size:19px;font-weight:700;padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,.who:focus-visible{outline:4px solid var(--s0);outline-offset:2px}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:2px solid var(--line);flex-wrap:wrap}
+#status{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin-inline-end:auto}
+#dot{width:16px;height:16px;border-radius:50%;background:var(--soft)}
+body.on #dot{background:var(--go);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){body.on #dot{animation:none}}
+main{flex:1;overflow-y:auto;padding:18px max(4vw,16px) 40px;font-size:var(--fs);line-height:1.28;-webkit-overflow-scrolling:touch;position:relative}
+.blk{border-inline-start:10px solid var(--c);padding:2px 0 2px 18px;margin:0 0 .55em}
+.who{display:inline-flex;gap:.6em;align-items:baseline;font-size:max(20px,.5em);font-weight:700;color:var(--c);background:none;border:0;padding:0;min-height:auto;min-width:0;cursor:pointer;line-height:1.3}
+.who time{color:var(--soft);font-weight:400}
+.txt{overflow-wrap:anywhere}
+.interim{color:var(--soft)}
+#empty{font-size:max(22px,.55em);color:var(--soft);max-width:22em}
+#empty b{color:var(--ink)}
+#latest{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:150px;display:none;background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:0 4px 18px #0006}
+footer{border-top:2px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+#chips{display:flex;gap:8px;overflow-x:auto;align-items:center;padding-bottom:2px}
+#chips span{font-size:16px;color:var(--soft);flex:none}
+.chip{flex:none;border-color:var(--c);color:var(--c)}
+.chip[aria-pressed=true]{background:var(--c);color:var(--bg)}
+#go{width:100%;min-height:76px;font-size:28px;background:var(--go);border-color:var(--go);color:var(--bg)}
+body.on #go{background:var(--stop);border-color:var(--stop)}
+#msg{display:none;font-size:18px;padding:12px 14px;border-radius:12px;background:var(--panel);border:2px solid var(--stop)}
+#msg.show{display:block}
+.sheet{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet.open{display:flex}
+.card{background:var(--bg);color:var(--ink);width:min(640px,100%);max-height:92vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));border:2px solid var(--line)}
+.card h2{font-size:28px;line-height:1.1;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row{padding:14px 0;border-top:2px solid var(--line)}
+.row>label,.row>p.l{display:block;font-weight:700;font-size:19px;margin:0 0 8px}
+.row small{display:block;color:var(--soft);font-size:15px;margin-top:6px}
+.seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=text],input[type=password],select{width:100%;min-height:52px;border-radius:12px;border:2px solid var(--line);background:var(--panel);padding:8px 12px;font-size:18px}
+input[type=range]{width:100%;height:44px;accent-color:var(--s0)}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.danger{color:var(--stop);border-color:var(--stop)}
+a{color:var(--s0)}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.sw{width:52px;background:var(--c);border-color:var(--c)}
+@media(max-width:440px){header{gap:6px;padding:8px 10px}header button{padding:0 10px;font-size:17px}#stxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+#reChips .chip{min-width:0}
+.sw[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:3px}
+</style>
+</head>
+<body>
+<header>
+  <div id="status" role="status" aria-live="polite"><span id="dot"></span><span id="stxt">Paused</span></div>
+  <button id="smaller" aria-label="Make text smaller">A−</button>
+  <button id="bigger" aria-label="Make text bigger" style="font-size:26px">A+</button>
+  <button id="look" aria-label="Change colours">Colours</button>
+  <button id="openSet" aria-label="Settings">Settings</button>
+</header>
+<main id="log" aria-live="polite" aria-label="Conversation">
+  <div id="empty"><b>Tap Start and put the screen where everyone can talk near it.</b><br>Words appear here, large, with a colour for each person. It guesses who is talking from their voice. If it gets someone wrong, tap the name above their words to fix it, and it learns.</div>
+</main>
+<button id="latest">↓ Newest words</button>
+<footer>
+  <div id="msg" role="alert"></div>
+  <div id="chips" aria-label="Who is talking"></div>
+  <button id="go">Start listening</button>
+</footer>
+
+<div class="sheet" id="set" role="dialog" aria-modal="true" aria-labelledby="setH">
+ <div class="card">
+  <h2 id="setH">Settings <button data-close>Done</button></h2>
+  <div class="row"><p class="l">Guess who's talking from their voice</p>
+   <div class="seg" id="guess"><button data-v="1">On</button><button data-v="0">Off</button></div>
+   <small>Free, and the sound never leaves this device. It's best at telling apart voices that sound quite different, like a man and a woman. When it's off, tap a person's name at the bottom while they talk.</small>
+  </div>
+  <div class="row" id="sensRow"><p class="l">How quickly to add a new person</p>
+   <div class="seg" id="sens"><button data-v="2.2">Slowly</button><button data-v="1.6">Normal</button><button data-v="1.1">Quickly</button></div>
+   <small>Choose Slowly if one person keeps being split in two. Choose Quickly if two people keep being joined together.</small>
+   <div class="acts" style="margin-top:10px"><button id="forget">Forget learned voices</button></div>
+  </div>
+  <div class="row"><label for="lang">Language</label>
+   <select id="lang"></select>
+  </div>
+  <div class="row"><label for="size">Text size</label>
+   <input id="size" type="range" min="20" max="120" step="2">
+  </div>
+  <div class="row"><p class="l">Letters</p>
+   <div class="seg" id="font"><button data-v="atk">Extra clear</button><button data-v="system">Standard</button></div>
+  </div>
+  <div class="row"><p class="l">Show the time next to each name</p>
+   <div class="seg" id="times"><button data-v="1">Yes</button><button data-v="0">No</button></div>
+  </div>
+  <div class="row"><p class="l">The conversation</p>
+   <div class="acts"><button id="copy">Copy text</button><button id="save">Save as file</button><button id="sample">Show a sample</button><button id="clear" class="danger">Clear all</button></div>
+   <small id="actMsg" aria-live="polite"></small>
+  </div>
+ </div>
+</div>
+
+<div class="sheet" id="nameSheet" role="dialog" aria-modal="true" aria-labelledby="nameH">
+ <div class="card">
+  <h2 id="nameH">Who said this? <button data-close>Cancel</button></h2>
+  <div id="reRow" style="margin-bottom:16px"><div class="acts" id="reChips"></div><small style="color:var(--soft);display:block;margin-top:8px;font-size:15px">Tap the right person. The app learns from it.</small></div>
+  <label for="nameIn" style="display:block;font-weight:700;font-size:19px;margin:0 0 8px">Name</label>
+  <input id="nameIn" type="text" autocomplete="off" maxlength="30">
+  <div class="swatches" id="swatches"></div>
+  <div class="acts" style="margin-top:16px"><button id="nameOk" style="flex:1">Save name</button></div>
+ </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s), root=document.documentElement;
+const LANGS=[["English (UK)","en-GB"],["English (US)","en-US"],["English (Australia)","en-AU"],["English (Ireland)","en-IE"],["French","fr-FR"],["Spanish","es-ES"],["German","de-DE"],["Italian","it-IT"],["Dutch","nl-NL"],["Portuguese","pt-PT"]];
+const LOOKS=["auto","dark","light","yellow"], LOOKNAME={auto:"Colours",dark:"Dark",light:"Light",yellow:"Yellow"};
+const store={get(k,d){try{const v=localStorage.getItem("cap."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("cap."+k,JSON.stringify(v))}catch(e){}}};
+try{localStorage.removeItem("cap.key");localStorage.removeItem("cap.eng")}catch(e){}
+const S={fs:store.get("fs",44),look:store.get("look","auto"),font:store.get("font","atk"),lang:store.get("lang","en-GB"),times:store.get("times",0),guess:store.get("guess",1),sens:store.get("sens",1.6)};
+let speakers=store.get("speakers",{}), entries=store.get("entries",[]), manual=store.get("manual",["m0"]), cur=store.get("cur","m0"), prof=store.get("prof",{}), seq=store.get("seq",1);
+let running=false, rec=null, wake=null, interimEl=null;
+const log=$("#log"), emptyEl=$("#empty");
+
+function spk(id){if(!speakers[id]){const used=Object.values(speakers).map(s=>s.c);let c=0;while(used.includes(c)&&c<5)c++;speakers[id]={name:"Person "+(parseInt(id.slice(1))+1),c};store.set("speakers",speakers)}return speakers[id]}
+function apply(){root.style.setProperty("--fs",S.fs+"px");root.dataset.look=S.look;root.dataset.font=S.font;$("#look").textContent=LOOKNAME[S.look];$("#size").value=S.fs;
+ for(const [g,v] of [["#font",S.font],["#times",String(S.times)],["#guess",String(S.guess)],["#sens",String(S.sens)]])for(const b of $(g).children)b.setAttribute("aria-pressed",b.dataset.v==v);
+ $("#sensRow").style.display=S.guess?"":"none";renderChips()}
+function save(k){store.set(k,S[k])}
+function fmt(t){return new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}
+
+/* Transcript */
+function blk(e){const s=spk(e.spk),d=document.createElement("div");d.className="blk";d.style.setProperty("--c",`var(--s${s.c})`);
+ const w=document.createElement("button");w.className="who";w.dataset.id=e.spk;if(e.id)w.dataset.e=e.id;w.setAttribute("aria-label",s.name+", tap to change who said this");
+ const nm=document.createElement("span");nm.textContent=s.name;w.append(nm);
+ if(S.times){const tm=document.createElement("time");tm.textContent=fmt(e.t0||e.t);w.append(tm)}
+ const t=document.createElement("div");t.className="txt";t.textContent=e.text;d.append(w,t);return d}
+function renderAll(){log.replaceChildren();interimEl=null;if(!entries.length){log.append(emptyEl);return}
+ if(entries[0].sample){const n=document.createElement("p");n.style.cssText="font-size:18px;color:var(--soft);margin:0 0 16px";n.textContent="Sample conversation. It clears when you tap Start.";log.append(n)}
+ for(const e of entries)log.append(blk(e));stick(true)}
+let follow=true;
+function nearBottom(){return log.scrollHeight-log.scrollTop-log.clientHeight<120}
+function stick(force){if(force||follow){log.scrollTop=log.scrollHeight;$("#latest").style.display="none"}else $("#latest").style.display="block"}
+log.addEventListener("scroll",()=>{follow=nearBottom();if(follow)$("#latest").style.display="none"});
+$("#latest").onclick=()=>{follow=true;stick(true)};
+function add(id,text,f){text=text.trim();if(!text)return;const now=Date.now(),last=entries[entries.length-1];emptyEl.remove();
+ if(last&&last.spk==id&&now-last.t<20000&&!last.sample){last.text+=" "+text;last.t=now;if(f)last.f=f;const old=log.querySelector(`.who[data-e="${last.id}"]`);old&&old.parentNode.replaceWith(blk(last))}
+ else{const e={id:seq++,spk:id,text,t:now,t0:now,f};store.set("seq",seq);entries.push(e);if(entries.length>3000)entries.shift();const b=blk(e);interimEl&&interimEl.isConnected?log.insertBefore(b,interimEl):log.append(b)}
+ store.set("entries",entries);stick()}
+function interim(text){if(!text){interimEl&&interimEl.remove();interimEl=null;return}
+ emptyEl.remove();const b=blk({spk:cur,text});b.classList.add("interim");b.querySelector("time")&&b.querySelector("time").remove();
+ if(interimEl&&interimEl.isConnected)interimEl.replaceWith(b);else log.append(b);interimEl=b;stick()}
+
+/* Who's talking chips */
+let teach=null;
+function newPerson(){let i=0;while(manual.includes("m"+i))i++;const id="m"+i;manual.push(id);store.set("manual",manual);spk(id);return id}
+function renderChips(){const c=$("#chips");c.replaceChildren();
+ const l=document.createElement("span");l.textContent=S.guess?"Talking now:":"Who's talking:";c.append(l);
+ for(const id of manual){const s=spk(id),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${s.c})`);b.textContent=s.name;b.setAttribute("aria-pressed",id==cur);
+  b.onclick=()=>{if(cur==id&&!running){person(id);return}cur=id;teach=running?id:null;store.set("cur",cur);renderChips();if(interimEl)interim(interimEl.querySelector(".txt").textContent)};c.append(b)}
+ const a=document.createElement("button");a.textContent="+ Person";a.onclick=()=>{cur=newPerson();teach=running?cur:null;store.set("cur",cur);renderChips();if(!running)person(cur)};c.append(a)}
+
+/* Voice guessing: pitch and tone of each phrase, matched to voices it has learned. All on this device. */
+const V={on:false,frames:[],since:0};
+function voiceStart(){if(!S.guess||V.on)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC||!navigator.mediaDevices)return;
+ V.on=true;V.ac=new AC();V.frames=[];V.since=Date.now();
+ navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>{if(!V.on){st.getTracks().forEach(t=>t.stop());return}
+  V.stream=st;const src=V.ac.createMediaStreamSource(st);V.an=V.ac.createAnalyser();V.an.fftSize=2048;src.connect(V.an);
+  const N=2048,td=new Float32Array(N),fd=new Float32Array(N/2),ac=new Float32Array(N/2);
+  V.timer=setInterval(()=>{V.an.getFloatTimeDomainData(td);let r0=0;for(let i=0;i<N;i++)r0+=td[i]*td[i];if(Math.sqrt(r0/N)<.012)return;
+   const sr=V.ac.sampleRate,lo=Math.floor(sr/400),hi=Math.min(N/2-1,Math.floor(sr/70));let best=0;
+   for(let L=lo;L<=hi;L++){let s=0;for(let i=0;i<N-L;i++)s+=td[i]*td[i+L];ac[L]=s/r0*N/(N-L);if(ac[L]>best)best=ac[L]}
+   if(best<.5)return;let lag=0;for(let L=lo+1;L<hi;L++)if(ac[L]>=.88*best&&ac[L]>=ac[L-1]&&ac[L]>=ac[L+1]){lag=L;break}if(!lag)return;
+   V.an.getFloatFrequencyData(fd);const bw=sr/N;let num=0,den=0;for(let k=Math.ceil(100/bw);k<Math.min(fd.length,5000/bw);k++){const m=Math.pow(10,fd[k]/20);num+=k*bw*m;den+=m}
+   if(den>0)V.frames.push({f0:sr/lag,c:num/den,t:Date.now()});if(V.frames.length>400)V.frames.shift()},60);
+ }).catch(()=>{V.on=false;S.guess=0;save("guess");apply();msg("Voice guessing couldn't use the microphone here, so it's turned off. Tap names at the bottom while people talk.")})}
+function voiceStop(){V.on=false;clearInterval(V.timer);try{V.stream&&V.stream.getTracks().forEach(t=>t.stop());V.ac&&V.ac.close()}catch(e){}V.stream=V.an=V.ac=null}
+function phrase(){const now=Date.now(),fr=V.frames.filter(x=>x.t>=V.since-500&&x.t>now-10000);V.since=now;V.frames=[];if(fr.length<6)return null;
+ const f=fr.map(x=>x.f0).sort((a,b)=>a-b),med=f[f.length>>1],cm=fr.reduce((a,x)=>a+Math.log(x.c),0)/fr.length;return{s:12*Math.log2(med/100),l:cm,n:fr.length}}
+function learn(id,f){if(!f)return;const p=prof[id];if(!p)prof[id]={s:f.s,l:f.l,n:1};else{const k=Math.min(p.n,15);p.s=(p.s*k+f.s)/(k+1);p.l=(p.l*k+f.l)/(k+1);p.n++}store.set("prof",prof)}
+function guess(f){let best=null,bd=1e9;for(const id of manual){const p=prof[id];if(!p)continue;const d=Math.hypot((f.s-p.s)/2,(f.l-p.l)/.2);if(d<bd){bd=d;best=id}}
+ if(best&&bd<S.sens)return best;
+ const fresh=manual.find(id=>!prof[id]);if(fresh)return fresh;
+ if(manual.length<6)return newPerson();return best||cur}
+function who(){if(!S.guess||!V.on)return{id:cur};const f=phrase();if(teach){const id=teach;teach=null;learn(id,f);return{id,f}}
+ if(!f)return{id:cur};const id=guess(f);learn(id,f);return{id,f}}
+
+/* Listening: the browser's own speech recognition */
+function status(t){$("#stxt").textContent=t}
+function msg(t){const m=$("#msg");m.textContent=t||"";m.classList.toggle("show",!!t)}
+async function keepAwake(){try{if(navigator.wakeLock&&running)wake=await navigator.wakeLock.request("screen")}catch(e){}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")keepAwake()});
+function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R)throw new Error("This browser can't turn speech into text. On iPad or iPhone use Safari; on a computer use Chrome or Edge.");
+ let r,stopped=false,fails=0;
+ function boot(){r=new R();r.lang=S.lang;r.continuous=true;r.interimResults=true;
+  r.onresult=ev=>{fails=0;let tmp="";for(let i=ev.resultIndex;i<ev.results.length;i++){const x=ev.results[i];if(x.isFinal){const w=who();if(w.id!=cur){cur=w.id;store.set("cur",cur);renderChips()}add(w.id,x[0].transcript,w.f)}else tmp+=x[0].transcript}interim(tmp)};
+  r.onerror=ev=>{if(ev.error=="not-allowed"||ev.error=="service-not-allowed"){stopped=true;fail("The microphone or speech recognition is blocked. Allow them for this page in the browser's settings, then tap Start again. (Inside a Claude preview they are always off: open the app from its own web address.)")}
+   else if(ev.error=="audio-capture"&&V.on){voiceStop();S.guess=0;save("guess");apply();msg("This device can't guess voices and listen at the same time, so voice guessing is off. Tap names while people talk.")}
+   else if(ev.error!="no-speech"&&ev.error!="aborted")fails++};
+  r.onend=()=>{interim("");if(stopped||!running)return;if(fails>5){if(V.on){voiceStop();S.guess=0;apply();fails=0;msg("Listening kept stopping, so voice guessing is off until the app is opened again.")}else{fail("Listening keeps stopping. Check the internet connection and tap Start again.");return}}setTimeout(()=>{if(running&&!stopped)try{boot()}catch(e){}},250)};
+  r.start()}
+ boot();return{stop(){stopped=true;try{r.stop()}catch(e){}}}}
+function fail(t){stop();msg(t)}
+function start(){msg("");if(entries.length&&entries[0].sample){entries=[];store.set("entries",entries);renderAll()}
+ try{rec=listen()}catch(e){msg(e.message);return}voiceStart();
+ running=true;document.body.classList.add("on");$("#go").textContent="Stop";status("Listening");keepAwake()}
+function stop(){running=false;if(rec){const r=rec;rec=null;r.stop()}voiceStop();interim("");teach=null;document.body.classList.remove("on");$("#go").textContent="Start listening";status("Paused");try{wake&&wake.release()}catch(e){}wake=null}
+$("#go").onclick=()=>running?stop():start();
+
+/* Settings */
+function open(id){$(id).classList.add("open");const f=$(id).querySelector("button");f&&f.focus()}
+function close(el){el.classList.remove("open")}
+for(const sh of document.querySelectorAll(".sheet"))sh.addEventListener("click",e=>{if(e.target===sh||e.target.matches("[data-close]"))close(sh)});
+document.addEventListener("keydown",e=>{if(e.key=="Escape")document.querySelectorAll(".sheet.open").forEach(close)});
+$("#openSet").onclick=()=>open("#set");
+$("#lang").innerHTML=LANGS.map(l=>`<option value="${l[1]}">${l[0]}</option>`).join("");$("#lang").value=S.lang;
+$("#lang").onchange=e=>{S.lang=e.target.value;save("lang");if(running){stop();start()}};
+$("#size").oninput=e=>{S.fs=+e.target.value;save("fs");apply()};
+const size=d=>{S.fs=Math.max(20,Math.min(120,S.fs+d));save("fs");apply();stick()};
+$("#bigger").onclick=()=>size(6);$("#smaller").onclick=()=>size(-6);
+$("#look").onclick=()=>{S.look=LOOKS[(LOOKS.indexOf(S.look)+1)%LOOKS.length];save("look");apply()};
+const seg=(g,k,num)=>$(g).onclick=e=>{const b=e.target.closest("button");if(!b)return;S[k]=num?+b.dataset.v:b.dataset.v;save(k);apply();
+ if(k=="times")renderAll();if(k=="guess"&&running){S.guess?voiceStart():voiceStop()}};
+seg("#font","font");seg("#times","times",1);seg("#guess","guess",1);seg("#sens","sens",1);
+$("#forget").onclick=()=>{prof={};store.set("prof",prof);act("Learned voices forgotten. Names are kept.")};
+function plain(){return entries.map(e=>`${S.times?fmt(e.t0||e.t)+" ":""}${spk(e.spk).name}: ${e.text}`).join("\n\n")}
+const act=t=>{$("#actMsg").textContent=t;setTimeout(()=>$("#actMsg").textContent="",5000)};
+$("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(plain());act("Copied.")}catch(e){act("Copying isn't allowed here.")}};
+$("#save").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([plain()],{type:"text/plain"}));const d=new Date();a.download=`conversation-${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}.txt`;document.body.append(a);a.click();a.remove();act("If nothing downloaded, use Copy text instead.")};
+let armed=0;$("#clear").onclick=e=>{if(Date.now()-armed>4000){armed=Date.now();e.target.textContent="Tap again to clear";setTimeout(()=>e.target.textContent="Clear all",4000);return}
+ entries=[];store.set("entries",entries);interim("");renderAll();e.target.textContent="Clear all";armed=0;act("Cleared.")};
+$("#sample").onclick=()=>{const now=Date.now(),L=[["x0","Hello Mum, did you sleep all right last night?"],["x1","Not too bad, the rain woke me up around four."],["x2","Shall I put the kettle on? Tea for everyone?"],["x1","Yes please, milk and no sugar for me."],["x0","We were thinking of driving to the coast on Sunday if the weather holds."],["x2","The forecast says sunny, about seventeen degrees."]];
+ entries=L.map(([s,t],i)=>({id:seq++,spk:s,text:t,t:now-(L.length-i)*60000,t0:now-(L.length-i)*60000,sample:1}));store.set("entries",entries);renderAll();close($("#set"))};
+
+/* Fix who said something, and rename people */
+let naming=null,fixing=null;
+function person(id,eid){naming=id;fixing=eid?entries.find(e=>e.id==eid):null;const s=spk(id);
+ $("#nameH").firstChild.textContent=fixing?"Who said this? ":"Change name ";$("#reRow").style.display=fixing?"":"none";
+ if(fixing){const rc=$("#reChips");rc.replaceChildren();for(const m of manual){const p=spk(m),b=document.createElement("button");b.className="chip";b.style.setProperty("--c",`var(--s${p.c})`);b.textContent=p.name;b.setAttribute("aria-pressed",m==id);b.onclick=()=>reassign(m);rc.append(b)}
+  const a=document.createElement("button");a.textContent="+ New person";a.onclick=()=>reassign(newPerson());rc.append(a)}
+ $("#nameIn").value=s.name;const w=$("#swatches");w.replaceChildren();
+ for(let i=0;i<6;i++){const b=document.createElement("button");b.className="sw";b.style.setProperty("--c",`var(--s${i})`);b.setAttribute("aria-label","Colour "+(i+1));b.setAttribute("aria-pressed",s.c==i);b.onclick=()=>{s.c=i;store.set("speakers",speakers);[...w.children].forEach((x,j)=>x.setAttribute("aria-pressed",j==i));renderAll();renderChips()};w.append(b)}
+ open("#nameSheet")}
+function reassign(id){if(fixing){fixing.spk=id;if(fixing.f&&!fixing.sample)learn(id,fixing.f);store.set("entries",entries)}if(running){cur=id;store.set("cur",cur)}close($("#nameSheet"));renderAll();renderChips()}
+log.addEventListener("click",e=>{const w=e.target.closest(".who");if(w&&w.dataset.e&&!w.closest(".interim"))person(w.dataset.id,w.dataset.e)});
+const nameOk=()=>{const v=$("#nameIn").value.trim();if(naming&&v){spk(naming).name=v;store.set("speakers",speakers)}close($("#nameSheet"));renderAll();renderChips()};
+$("#nameOk").onclick=nameOk;$("#nameIn").addEventListener("keydown",e=>{if(e.key=="Enter")nameOk()});
+
+if(!manual.includes(cur))cur=manual[0];
+apply();renderAll();
+}
+</script>
+</body>
+</html>
